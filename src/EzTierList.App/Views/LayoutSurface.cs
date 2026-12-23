@@ -368,7 +368,7 @@ public sealed class LayoutSurface : ContentControl
             var card = new Border { Style = UiHelpers.Styled(selected ? "EzSelectedCardBorderStyle" : "EzCardBorderStyle"), MinHeight = minH };
             if (pyramid) { card.Width = cardW; card.HorizontalAlignment = HorizontalAlignment.Center; }
             if (selecting) card.Tapped += (_, _) => _vm.ToggleTierSelection(tier.Id);
-            else UiHelpers.AttachDrop(card, $"Place in {tier.Name}", id => _vm.MoveItemAsync(id, tier.Id), ps => _vm.AddFilesAsync(ps, tier.Id));
+            else UiHelpers.AttachDrop(card, $"Place in {tier.Name}", id => _vm.MoveItemAsync(id, tier.Id), ps => _vm.AddFilesAsync(ps, tier.Id), p => _vm.AddBrowserDropAsync(p, tier.Id));
 
             var g = new Grid();
             var badge = new Button
@@ -451,7 +451,8 @@ public sealed class LayoutSurface : ContentControl
             if (selecting) card.Tapped += (_, _) => _vm.ToggleTierSelection(tier.Id);
             else UiHelpers.AttachDrop(card, occ is null ? $"Place in {tier.Name}" : $"Swap / place in {tier.Name}",
                 id => occ is not null ? (id == occ.Id ? Task.CompletedTask : _vm.SwapItemsAsync(id, occ.Id)) : _vm.MoveItemAsync(id, tier.Id),
-                ps => _vm.AddFilesAsync(new[] { ps[0] }, tier.Id));
+                ps => _vm.AddFilesAsync(new[] { ps[0] }, tier.Id),
+                p => _vm.AddBrowserDropAsync(p, tier.Id));
 
             var g = new Grid();
             g.ColumnDefinitions.Add(new() { Width = new(82) }); g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
@@ -570,23 +571,41 @@ public sealed class LayoutSurface : ContentControl
     {
         var selecting = allowReorder && _vm!.IsTierSelectionMode;
         var selected = selecting && _vm!.IsTierSelected(tier.Id);
+        var showLabel = doc.LayoutOptions.ShowGridTierLabels;
         var card = new Border { MinHeight = minH, Style = UiHelpers.Styled(selected ? "EzSelectedCardBorderStyle" : "EzCardBorderStyle") };
         if (tierRatio.HasValue)
             card.SizeChanged += (_, e) => { if (e.NewSize.Width > 40) card.MinHeight = Math.Clamp(Math.Round(e.NewSize.Width / tierRatio.Value), 96, 600); };
 
         if (selecting) card.Tapped += (_, _) => _vm!.ToggleTierSelection(tier.Id);
-        else UiHelpers.AttachDrop(card, "Place here", id => _vm!.MoveItemAsync(id, tier.Id), ps => _vm!.AddFilesAsync(ps, tier.Id));
+        else UiHelpers.AttachDrop(card, "Place here", id => _vm!.MoveItemAsync(id, tier.Id), ps => _vm!.AddFilesAsync(ps, tier.Id), p => _vm!.AddBrowserDropAsync(p, tier.Id));
 
         var inner = new Grid();
+        if (showLabel)
+        {
+            inner.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            inner.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+            var badge = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new(10, 5, 10, 5), BorderThickness = new(0), CornerRadius = new(7, 7, 0, 0),
+                Background = ColorHelperEx.ToBrush(tier.ColorHex), Foreground = ColorHelperEx.GetContrastBrush(tier.ColorHex),
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                Content = BuildTierHeaderContent(tier.Name, 13, selecting, selected)
+            };
+            ToolTipService.SetToolTip(badge, selecting ? "Click to select/deselect tier" : "Click to edit tier");
+            badge.Click += (_, _) => { if (selecting) _vm!.ToggleTierSelection(tier.Id); else UiHelpers.ShowTierEditFlyout(badge, _vm!, tier, allowReorder); };
+            inner.Children.Add(badge);
+        }
+
         var itemAr = doc.LayoutOptions.ItemAspectRatio;
         var single = tier.Items.Count == 1;
+        var bodyPadOffset = showLabel ? 54 : 20;
         var body = new Grid { Padding = new(8), IsHitTestVisible = !selecting };
         var tiles = tier.Items.Select(it =>
         {
             var (tw, th) = it.Model.CustomSize.HasValue
                 ? LayoutMetadata.GetTileSizeForHeight(it.Model.CustomSize.Value, itemAr, it.NaturalAspectRatio, maxWidth: Math.Max(baseDim, estCardW - 20))
                 : single
-                    ? LayoutMetadata.GetTileSizeForHeight(Math.Max(baseDim, minH - 20 - (_vm!.ShowItemLabels && it.HasLabel ? 20 : 0)), itemAr, it.NaturalAspectRatio, maxWidth: Math.Max(baseDim, estCardW - 20))
+                    ? LayoutMetadata.GetTileSizeForHeight(Math.Max(baseDim, minH - bodyPadOffset - (_vm!.ShowItemLabels && it.HasLabel ? 20 : 0)), itemAr, it.NaturalAspectRatio, maxWidth: Math.Max(baseDim, estCardW - 20))
                     : LayoutMetadata.GetTileSize(baseDim, itemAr, it.NaturalAspectRatio);
             return UiHelpers.BuildTile(it, tw, th, _vm!.ShowItemLabels, _vm, i => EditItemRequested?.Invoke(this, i), nativeDrag: !selecting);
         }).ToList();
@@ -599,8 +618,9 @@ public sealed class LayoutSurface : ContentControl
             ic.VerticalAlignment = VerticalAlignment.Center;
             body.Children.Add(ic);
         }
+        if (showLabel) Grid.SetRow(body, 1);
         inner.Children.Add(body);
-        if (selecting)
+        if (selecting && !showLabel)
             inner.Children.Add(new CheckBox { IsChecked = selected, MinWidth = 0, Padding = new(0), Margin = new(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false });
         card.Child = inner;
         return card;
@@ -644,7 +664,8 @@ public sealed class LayoutSurface : ContentControl
         var b = new Border { MinHeight = isChamp ? 76 : 48, Padding = new(8, 6, 8, 6), Style = UiHelpers.Styled(isChamp ? "EzBracketChampionBorderStyle" : "EzCardBorderStyle"), CornerRadius = new(6) };
         UiHelpers.AttachDrop(b, occ is not null ? "Swap entrants" : (isChamp ? "Crown champion" : "Place entrant"),
             (d, srcSlot) => occ is not null ? (d == occ.Id ? Task.CompletedTask : _vm!.SwapItemsAsync(d, occ.Id, srcSlot, key)) : _vm!.SetBracketSlotAsync(key, d),
-            ps => _vm!.AddFilesAsync(ps, bracketSlot: key));
+            ps => _vm!.AddFilesAsync(ps, bracketSlot: key),
+            p => _vm!.AddBrowserDropAsync(p, bracketSlot: key));
 
         if (occ is null)
         {
@@ -882,9 +903,22 @@ public sealed class LayoutSurface : ContentControl
             var nx = Math.Clamp((pt.X - baseDim / 2) / Math.Max(1, plane.ActualWidth - baseDim), 0, 1);
             var ny = is2D ? Math.Clamp((pt.Y - baseDim / 2) / Math.Max(1, plane.ActualHeight - baseDim - labelH), 0, 1) : 0.5;
             if (UiHelpers.TryGetDroppedItemId(e.DataView, out var id)) { await _vm.SetItemPositionAsync(id, nx, ny); return; }
+            List<string> ps = [];
+            BrowserDropPayload? payload = null;
             var def = e.GetDeferral();
-            try { var ps = (await e.DataView.GetStorageItemsAsync()).OfType<Windows.Storage.StorageFile>().Select(f => f.Path).ToList(); if (ps.Count > 0) await _vm.AddFilesAsync(ps, pos: (nx, ny)); }
+            try
+            {
+                if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+                {
+                    try { ps = (await e.DataView.GetStorageItemsAsync()).OfType<Windows.Storage.StorageFile>().Select(f => f.Path).ToList(); }
+                    catch { }
+                }
+                if (ps.Count == 0 && UiHelpers.CanAcceptBrowserImage(e.DataView))
+                    payload = await UiHelpers.ExtractBrowserDropAsync(e.DataView);
+            }
             finally { def.Complete(); }
+            if (ps.Count > 0) await _vm.AddFilesAsync(ps, pos: (nx, ny));
+            else if (payload is not null) await _vm.AddBrowserDropAsync(payload, pos: (nx, ny));
         };
         return card;
     }

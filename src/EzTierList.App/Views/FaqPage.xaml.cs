@@ -51,7 +51,7 @@ public sealed partial class FaqPage : Page
             new("What kinds of items can I add to a tier list?",
             [
                 "You can add images, any other file type (PDFs, audio, videos, documents, shortcuts, etc.), or text-only items.",
-                "Drag and drop files directly from Windows Explorer into the bottom tray or right onto a tier, click + Add Files to pick files, or click + Text Item to create a text card."
+                "Drag and drop local files from Windows Explorer—or drag images straight from a web browser—into the bottom tray or right onto a tier. You can also click + Add Files or + Text Item."
             ]),
             new("How do items without attached files (text items) work?",
             [
@@ -89,16 +89,16 @@ public sealed partial class FaqPage : Page
             [
                 ("Classic", "Traditional horizontal tier rows (S through F) with colored labels on the left."),
                 ("Pyramid", "Centered rows that narrow from a wide base up to an exclusive top apex."),
-                ("Grid", "Clean multi-column cells (2–4 columns) displaying only your item thumbnails without tier headers or color fills."),
+                ("Grid", "Clean multi-column cells (2–4 columns) displaying item thumbnails by default, with an optional Show tier labels toggle in Layout Options."),
                 ("Ranked List", "Strictly one item per rank (#1, #2, #3...). Dragging an item onto an occupied rank automatically swaps the two items."),
-                ("Alignment Chart", "A customizable row-by-column matrix (such as Good/Evil × Lawful/Chaotic) with outer axis headers and clean thumbnail cells."),
+                ("Alignment Chart", "A customizable row-by-column matrix (such as Good/Evil × Lawful/Chaotic) with outer axis headers and optional Show tier labels toggle in Layout Options."),
                 ("Bracket", "Single-elimination tournament for 4, 8, or 16 entrants. Drop items into slots and click the arrow button (→) on a slot—or right-click and choose Advance winner—to move winners forward until you crown a Champion."),
                 ("Spectrum", "A 1D continuous line between two custom endpoints. Drop items onto the bar and drag them smoothly left or right."),
                 ("Quadrant Chart", "A 2D continuous X/Y plane with custom axis and corner labels. Drop items onto the chart and drag them freely anywhere in 2D space.")
             ]),
             new("How do I change columns, bracket size, or axis labels?",
             [
-                "Click the sliders icon (Layout & aspect ratio options) right next to the layout dropdown in the toolbar. Depending on the active layout, you can adjust Grid columns, Alignment Chart row/column headers, Bracket size (4, 8, or 16), Spectrum left/right labels, or Quadrant Chart axis and corner labels."
+                "Click the sliders icon (Layout & aspect ratio options) right next to the layout dropdown in the toolbar. Depending on the active layout, you can adjust Grid columns, toggle Show tier labels on Grid or Alignment Chart, edit Alignment Chart row/column headers, set Bracket size (4, 8, or 16), or edit Spectrum and Quadrant Chart labels."
             ])
         ]),
         new("Managing Tiers",

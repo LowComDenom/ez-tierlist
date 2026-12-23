@@ -365,6 +365,45 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         if (added > 0 || bracketSlot is not null) { _history.Push(snap); SyncUndo(); await RebuildAsync(); ScheduleSave(); }
     }
 
+    public async Task AddBrowserDropAsync(Views.BrowserDropPayload payload, Guid? tierId = null, string? bracketSlot = null, (double X, double Y)? pos = null)
+    {
+        if (Document is null) return;
+        byte[]? bytes = null;
+        string? fileName = null;
+
+        var (candidates, referer) = Core.Storage.WebImageHelper.ExtractImageCandidates(payload.Html, payload.WebLink, payload.Text);
+        if (candidates.Count > 0 && await Core.Storage.WebImageHelper.DownloadImageAsync(candidates, referer) is { } dl)
+        {
+            bytes = dl.Bytes;
+            fileName = dl.FileName;
+        }
+        else if (payload.BitmapBytes is { Length: > 0 } bmp)
+        {
+            var ext = Core.Storage.WebImageHelper.DetectImageExtension(bmp) ?? ".png";
+            bytes = bmp;
+            fileName = $"browser-image{ext}";
+        }
+
+        if (bytes is null || string.IsNullOrWhiteSpace(fileName))
+        {
+            _services.Notify("Could not import image", "No image could be downloaded from the dropped browser item.", InfoBarSeverity.Warning);
+            return;
+        }
+
+        try
+        {
+            var snap = Document.DeepClone();
+            using var ms = new MemoryStream(bytes, writable: false);
+            var rec = await _services.AssetStore.ImportStreamAsync(ms, fileName);
+            var item = new TierItem { Label = "", AssetId = rec.Id, AccentColor = ColorHelperEx.MinimalPalette[Document.Items.Count % ColorHelperEx.MinimalPalette.Length] };
+            if (bracketSlot is not null) { Document.Items[item.Id] = item; Document.SetBracketSlot(bracketSlot, item.Id); }
+            else if (pos is { } pt) { Document.Items[item.Id] = item; Document.SetItemPosition(item.Id, Math.Clamp(pt.X, 0.04, 0.96), Math.Clamp(pt.Y, 0.05, 0.95)); }
+            else Document.AddItem(item, tierId);
+            _history.Push(snap); SyncUndo(); await RebuildAsync(); ScheduleSave();
+        }
+        catch (Exception ex) { _services.Notify("Could not import image", ex.Message, InfoBarSeverity.Warning); }
+    }
+
     public void OpenItemFile(TierItemViewModel vm) => Launch(vm, false);
     public void RevealItemFile(TierItemViewModel vm) => Launch(vm, true);
     private void Launch(TierItemViewModel vm, bool reveal)

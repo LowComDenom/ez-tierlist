@@ -96,6 +96,7 @@ public sealed class LayoutOptions
     public AspectRatioPreset ItemAspectRatio { get; set; } = AspectRatioPreset.Auto;
     public TierAspectRatioPreset TierAspectRatio { get; set; } = TierAspectRatioPreset.Auto;
     public int? ItemSize { get; set; }
+    public bool ShowGridTierLabels { get; set; }
 
     public LayoutOptions Clone() => new()
     {
@@ -104,7 +105,8 @@ public sealed class LayoutOptions
         QuadrantTopLabel = QuadrantTopLabel, QuadrantBottomLabel = QuadrantBottomLabel,
         QuadrantLeftLabel = QuadrantLeftLabel, QuadrantRightLabel = QuadrantRightLabel,
         QuadrantCornerLabels = [.. QuadrantCornerLabels],
-        ItemAspectRatio = ItemAspectRatio, TierAspectRatio = TierAspectRatio, ItemSize = ItemSize
+        ItemAspectRatio = ItemAspectRatio, TierAspectRatio = TierAspectRatio, ItemSize = ItemSize,
+        ShowGridTierLabels = ShowGridTierLabels
     };
 
     public void Normalize()

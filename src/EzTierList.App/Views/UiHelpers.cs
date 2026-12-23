@@ -1,13 +1,17 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using EzTierList.App.Services;
 using EzTierList.App.ViewModels;
 using EzTierList.Core.Models;
+using EzTierList.Core.Storage;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
+using Windows.Storage.Streams;
 
 namespace EzTierList.App.Views;
 
@@ -77,6 +81,7 @@ public sealed class EzWrapPanel : Panel
 }
 
 public sealed record TileDropTag(Guid ItemId);
+public sealed record BrowserDropPayload(string? Html, Uri? WebLink, string? Text, byte[]? BitmapBytes);
 
 public static class UiHelpers
 {
@@ -98,19 +103,90 @@ public static class UiHelpers
         return false;
     }
 
-    public static void HandleDragOver(DragEventArgs e, string moveCaption = "Move here")
+    public static bool CanAcceptBrowserImage(DataPackageView dv) =>
+        dv.Contains(StandardDataFormats.Bitmap) ||
+        dv.Contains(StandardDataFormats.Html) ||
+        dv.Contains(StandardDataFormats.WebLink) ||
+        dv.Contains(StandardDataFormats.Text);
+
+    public static void HandleDragOver(DragEventArgs e, string moveCaption = "Move here", bool allowBrowserImage = true)
     {
         if (e.DataView.Properties.ContainsKey(DragItemIdKey)) { e.AcceptedOperation = DataPackageOperation.Move; e.DragUIOverride.Caption = moveCaption; e.Handled = true; }
         else if (e.DataView.Contains(StandardDataFormats.StorageItems)) { e.AcceptedOperation = DataPackageOperation.Copy; e.DragUIOverride.Caption = "Attach file(s)"; e.Handled = true; }
+        else if (allowBrowserImage && CanAcceptBrowserImage(e.DataView)) { e.AcceptedOperation = DataPackageOperation.Copy; e.DragUIOverride.Caption = "Add image"; e.Handled = true; }
     }
 
-    public static void AttachDrop(UIElement target, string moveCaption, Func<Guid, Task> onItem, Func<List<string>, Task> onFiles) =>
-        AttachDrop(target, moveCaption, (id, _) => onItem(id), onFiles);
+    public static async Task<BrowserDropPayload?> ExtractBrowserDropAsync(DataPackageView dv)
+    {
+        string? html = null, text = null;
+        Uri? webLink = null;
+        byte[]? bitmapBytes = null;
 
-    public static void AttachDrop(UIElement target, string moveCaption, Func<Guid, string?, Task> onItem, Func<List<string>, Task> onFiles)
+        if (dv.Contains(StandardDataFormats.Html))
+        {
+            try { html = await dv.GetHtmlFormatAsync(); } catch { }
+        }
+        if (dv.Contains(StandardDataFormats.WebLink))
+        {
+            try { webLink = await dv.GetWebLinkAsync(); } catch { }
+        }
+        if (dv.Contains(StandardDataFormats.Text))
+        {
+            try { text = await dv.GetTextAsync(); } catch { }
+        }
+        if (dv.Contains(StandardDataFormats.Bitmap))
+        {
+            try
+            {
+                var bmpRef = await dv.GetBitmapAsync();
+                using var stream = await bmpRef.OpenReadAsync();
+                bitmapBytes = await ReadBitmapStreamAsImageBytesAsync(stream);
+            }
+            catch { }
+        }
+
+        if (html is null && webLink is null && text is null && bitmapBytes is null) return null;
+        return new BrowserDropPayload(html, webLink, text, bitmapBytes);
+    }
+
+    private static async Task<byte[]?> ReadBitmapStreamAsImageBytesAsync(IRandomAccessStream stream)
+    {
+        if (stream.Size == 0 || stream.Size > 25 * 1024 * 1024) return null;
+        stream.Seek(0);
+        var raw = new byte[stream.Size];
+        using (var reader = new DataReader(stream.GetInputStreamAt(0)))
+        {
+            await reader.LoadAsync((uint)raw.Length);
+            reader.ReadBytes(raw);
+        }
+        if (WebImageHelper.DetectImageExtension(raw) is not null) return raw;
+
+        try
+        {
+            stream.Seek(0);
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var soft = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+            using var outStream = new InMemoryRandomAccessStream();
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outStream);
+            encoder.SetSoftwareBitmap(soft);
+            await encoder.FlushAsync();
+            outStream.Seek(0);
+            var png = new byte[outStream.Size];
+            using var outReader = new DataReader(outStream.GetInputStreamAt(0));
+            await outReader.LoadAsync((uint)png.Length);
+            outReader.ReadBytes(png);
+            return png;
+        }
+        catch { return null; }
+    }
+
+    public static void AttachDrop(UIElement target, string moveCaption, Func<Guid, Task> onItem, Func<List<string>, Task> onFiles, Func<BrowserDropPayload, Task>? onBrowserDrop = null) =>
+        AttachDrop(target, moveCaption, (id, _) => onItem(id), onFiles, onBrowserDrop);
+
+    public static void AttachDrop(UIElement target, string moveCaption, Func<Guid, string?, Task> onItem, Func<List<string>, Task> onFiles, Func<BrowserDropPayload, Task>? onBrowserDrop = null)
     {
         target.AllowDrop = true;
-        target.DragOver += (_, e) => HandleDragOver(e, moveCaption);
+        target.DragOver += (_, e) => HandleDragOver(e, moveCaption, allowBrowserImage: onBrowserDrop is not null);
         target.Drop += async (_, e) =>
         {
             e.Handled = true;
@@ -120,14 +196,22 @@ public static class UiHelpers
                 await onItem(id, slot);
                 return;
             }
-            if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+            List<string> paths = [];
+            BrowserDropPayload? payload = null;
             var def = e.GetDeferral();
             try
             {
-                var paths = (await e.DataView.GetStorageItemsAsync()).OfType<StorageFile>().Select(f => f.Path).ToList();
-                if (paths.Count > 0) await onFiles(paths);
+                if (e.DataView.Contains(StandardDataFormats.StorageItems))
+                {
+                    try { paths = (await e.DataView.GetStorageItemsAsync()).OfType<StorageFile>().Select(f => f.Path).ToList(); }
+                    catch { }
+                }
+                if (paths.Count == 0 && onBrowserDrop is not null && CanAcceptBrowserImage(e.DataView))
+                    payload = await ExtractBrowserDropAsync(e.DataView);
             }
             finally { def.Complete(); }
+            if (paths.Count > 0) await onFiles(paths);
+            else if (payload is not null && onBrowserDrop is not null) await onBrowserDrop(payload);
         };
     }
 
@@ -396,8 +480,10 @@ public static class UiHelpers
                 gc.SelectedIndex = Math.Clamp(opts.GridColumns - 2, 0, 2);
                 gc.SelectionChanged += (_, _) => { if (gc.SelectedItem is ComboBoxItem { Tag: int c }) { if (liveApply) apply?.Invoke(o => o.GridColumns = c); else opts.GridColumns = c; } };
                 panel.Children.Add(gc);
+                AddGridLabelsToggle(panel, opts, liveApply, apply);
                 break;
             case TierListLayout.AlignmentChart:
+                AddGridLabelsToggle(panel, opts, liveApply, apply);
                 AddTextOpt(panel, "Column headers (comma-separated)", string.Join(", ", opts.AlignmentColumns), v => Split(v, true), liveApply, out var cBox);
                 AddTextOpt(panel, "Row headers (comma-separated)", string.Join(", ", opts.AlignmentRows), v => Split(v, false), liveApply, out var rBox);
                 if (liveApply) AddApplyBtn(panel, () => { apply?.Invoke(o => { o.AlignmentColumns = SplitList(cBox.Text, true); o.AlignmentRows = SplitList(rBox.Text, false); }); close?.Invoke(); });
@@ -438,6 +524,12 @@ public static class UiHelpers
             var b = new Button { Content = "Apply", Style = Styled("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
             b.Click += (_, _) => onClick();
             p.Children.Add(b);
+        }
+        static void AddGridLabelsToggle(StackPanel p, LayoutOptions o, bool live, Action<Action<LayoutOptions>>? onApply)
+        {
+            var sw = new ToggleSwitch { Header = "Show tier labels", OffContent = "Off", OnContent = "On", IsOn = o.ShowGridTierLabels };
+            sw.Toggled += (_, _) => { if (live) onApply?.Invoke(x => x.ShowGridTierLabels = sw.IsOn); else o.ShowGridTierLabels = sw.IsOn; };
+            p.Children.Add(sw);
         }
     }
 

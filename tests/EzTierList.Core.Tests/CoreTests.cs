@@ -530,4 +530,34 @@ public sealed class CoreTests : IDisposable
         Assert.Equal((0.2, 0.3), (quad.ItemPositions[q1.Id].X, quad.ItemPositions[q1.Id].Y));
         Assert.Equal([q2.Id], quad.UnrankedItemIds);
     }
+
+    [Fact]
+    public void GridTierLabelsOption_AndWebImageHelper_WorkCorrectly()
+    {
+        // Grid tier labels default to false and clone cleanly
+        var opts = new LayoutOptions();
+        Assert.False(opts.ShowGridTierLabels);
+        opts.ShowGridTierLabels = true;
+        Assert.True(opts.Clone().ShowGridTierLabels);
+
+        // HTML fragment with <a href> wrapping <img src> puts the image URL ahead of the page link
+        const string html = "Version:0.9\r\nSourceURL:https://example.com/gallery/index.html\r\n<!--StartFragment--><a href=\"https://example.com/page\"><img src=\"/pics/hero.png?w=600&amp;q=80\" srcset=\"//cdn.example.com/hero2x.webp 2x\"></a><!--EndFragment-->";
+        var (candidates, referer) = WebImageHelper.ExtractImageCandidates(html, new Uri("https://example.com/page"), null);
+        Assert.Equal("https://example.com/", referer);
+        Assert.Equal("https://example.com/pics/hero.png?w=600&q=80", candidates[0]);
+        Assert.Contains("https://cdn.example.com/hero2x.webp", candidates);
+
+        // Data URI decoding & magic-byte detection
+        byte[] pngHeader = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00];
+        var dataUri = "data:image/png;base64," + Convert.ToBase64String(pngHeader);
+        Assert.True(WebImageHelper.TryDecodeDataUri(dataUri, out var decoded, out var dataName));
+        Assert.Equal(pngHeader, decoded);
+        Assert.Equal("browser-image.png", dataName);
+
+        Assert.Equal(".jpg", WebImageHelper.DetectImageExtension([0xFF, 0xD8, 0xFF, 0xE0]));
+        Assert.Equal(".webp", WebImageHelper.DetectImageExtension("RIFF\0\0\0\0WEBP"u8));
+        Assert.Equal(".gif", WebImageHelper.DetectImageExtension("GIF89a"u8));
+        Assert.Null(WebImageHelper.DetectImageExtension("<!DOCTYPE html><html></html>"u8, "text/html", "https://example.com/pic.png"));
+        Assert.Equal("hero.png", WebImageHelper.DeriveFileName(new Uri("https://example.com/pics/hero.png?w=600"), ".png"));
+    }
 }

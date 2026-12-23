@@ -20,7 +20,7 @@ public sealed partial class TierListEditorControl : UserControl
         InitializeComponent();
         App.Services.ApplyTheme(IconMenu);
         App.Services.ApplyTheme(MoreMenu);
-        UiHelpers.AttachDrop(UnrankedTray, "Move to unranked", id => ViewModel.UnplaceItemAsync(id), ps => ViewModel.AddFilesAsync(ps));
+        UiHelpers.AttachDrop(UnrankedTray, "Move to unranked", id => ViewModel.UnplaceItemAsync(id), ps => ViewModel.AddFilesAsync(ps), p => ViewModel.AddBrowserDropAsync(p));
 
         AddAccel(VirtualKey.Add, VirtualKeyModifiers.Control, () => ViewModel?.ZoomIn());
         AddAccel((VirtualKey)187, VirtualKeyModifiers.Control, () => ViewModel?.ZoomIn());

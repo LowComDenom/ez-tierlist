@@ -1,0 +1,29 @@
+<ContentDialog
+    x:Class="EzTierList.App.Views.NewTierListDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="New Tier List"
+    PrimaryButtonText="Create"
+    CloseButtonText="Cancel"
+    DefaultButton="Primary">
+
+    <StackPanel Spacing="14" MinWidth="360">
+        <TextBox
+            x:Name="TitleBox"
+            Header="Title"
+            PlaceholderText="e.g. Favorite Indie Games"
+            Text="Untitled Tier List" />
+
+        <ComboBox
+            x:Name="TemplateCombo"
+            Header="Start from"
+            HorizontalAlignment="Stretch"
+            DisplayMemberPath="DisplayName" />
+
+        <TextBlock
+            x:Name="TemplateHintText"
+            FontSize="12"
+            Opacity="0.7"
+            TextWrapping="Wrap" />
+    </StackPanel>
+</ContentDialog>

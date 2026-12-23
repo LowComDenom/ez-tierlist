@@ -1,0 +1,166 @@
+<Page
+    x:Class="EzTierList.App.Views.TemplatesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:EzTierList.App.ViewModels"
+    xmlns:models="using:EzTierList.Core.Models"
+    Background="Transparent">
+
+    <Grid Padding="24,18,24,24" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Templates" FontSize="24" FontWeight="SemiBold" />
+                <TextBlock
+                    Text="Reusable tier layouts and starter item kits."
+                    FontSize="13"
+                    Opacity="0.68" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="Import .zip" Click="OnImportClick" />
+                <Button Style="{StaticResource AccentButtonStyle}" Content="+ New Template" Click="OnNewTemplateClick" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <TextBlock
+                Text="No templates yet. Create one or import a .zip bundle."
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Opacity="0.6"
+                Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+
+            <GridView
+                ItemsSource="{x:Bind ViewModel.Templates, Mode=OneWay}"
+                SelectionMode="None"
+                IsItemClickEnabled="False">
+                <GridView.ItemContainerStyle>
+                    <Style TargetType="GridViewItem">
+                        <Setter Property="Margin" Value="0,0,12,12" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                    </Style>
+                </GridView.ItemContainerStyle>
+
+                <GridView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TemplateCardViewModel">
+                        <Border
+                            Width="300"
+                            Height="204"
+                            Style="{StaticResource EzCardBorderStyle}"
+                            Padding="14">
+                            <Grid RowSpacing="10">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Tier color strip preview -->
+                                <ScrollViewer
+                                    Grid.Row="0"
+                                    HorizontalScrollMode="Auto"
+                                    HorizontalScrollBarVisibility="Hidden"
+                                    VerticalScrollMode="Disabled"
+                                    VerticalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{x:Bind Tiers}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="3" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="models:TierDefinition">
+                                                <Border
+                                                    Height="22"
+                                                    MinWidth="28"
+                                                    Padding="6,0"
+                                                    CornerRadius="4"
+                                                    Background="{x:Bind Color, Converter={StaticResource HexToBrush}}">
+                                                    <TextBlock
+                                                        Text="{x:Bind Name}"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{x:Bind Color, Converter={StaticResource HexToContrastBrush}}"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
+                                <StackPanel Grid.Row="1" Spacing="2">
+                                    <TextBlock
+                                        Text="{x:Bind Name}"
+                                        FontSize="15"
+                                        FontWeight="SemiBold"
+                                        TextTrimming="CharacterEllipsis" />
+                                    <TextBlock
+                                        Text="{x:Bind Description}"
+                                        FontSize="12"
+                                        Opacity="0.72"
+                                        TextWrapping="Wrap"
+                                        MaxLines="2"
+                                        TextTrimming="CharacterEllipsis"
+                                        ToolTipService.ToolTip="{x:Bind Description}"
+                                        Visibility="{x:Bind Description, Converter={StaticResource NotEmptyStringToVisibility}}" />
+                                    <TextBlock
+                                        Text="{x:Bind MetaText}"
+                                        FontSize="11"
+                                        Opacity="0.58"
+                                        Margin="0,2,0,0" />
+                                </StackPanel>
+
+                                <Grid Grid.Row="2" ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button
+                                        Grid.Column="0"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        HorizontalAlignment="Stretch"
+                                        Content="Use Template"
+                                        Tag="{x:Bind Model}"
+                                        Click="OnUseTemplateClick" />
+
+                                    <Button
+                                        Grid.Column="1"
+                                        Padding="8,6"
+                                        ToolTipService.ToolTip="More actions">
+                                        <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                        <Button.Flyout>
+                                            <MenuFlyout>
+                                                <MenuFlyoutItem Text="Edit" Tag="{x:Bind Model}" Click="OnEditTemplateClick">
+                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutItem Text="Duplicate" Tag="{x:Bind Model}" Click="OnDuplicateTemplateClick">
+                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutItem Text="Export .zip" Tag="{x:Bind Model}" Click="OnExportTemplateClick">
+                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEDE1;" /></MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutSeparator />
+                                                <MenuFlyoutItem Text="Delete" Tag="{x:Bind Model}" Click="OnDeleteTemplateClick">
+                                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </GridView.ItemTemplate>
+            </GridView>
+        </Grid>
+    </Grid>
+</Page>

@@ -1,0 +1,182 @@
+<Page
+    x:Class="EzTierList.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="760" Padding="24,18,24,32" Spacing="20" HorizontalAlignment="Left">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" />
+                <TextBlock
+                    Text="All preferences are persisted in config.toml."
+                    FontSize="13"
+                    Opacity="0.68" />
+            </StackPanel>
+
+            <!-- Parse warning if user hand-edited broken TOML -->
+            <InfoBar
+                Title="config.toml parse warning"
+                Message="{x:Bind ViewModel.ConfigWarning, Mode=OneWay}"
+                Severity="Warning"
+                IsClosable="False"
+                IsOpen="{x:Bind HasWarning(ViewModel.ConfigWarning), Mode=OneWay}" />
+
+            <!-- Appearance -->
+            <StackPanel Spacing="8">
+                <TextBlock Text="Appearance" FontSize="14" FontWeight="SemiBold" Opacity="0.9" />
+                <Border Style="{StaticResource EzCardBorderStyle}" Padding="16">
+                    <StackPanel Spacing="14">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Theme" FontWeight="Medium" />
+                                <TextBlock Text="Follow Windows or pin light/dark mode" FontSize="12" Opacity="0.65" />
+                            </StackPanel>
+                            <ComboBox
+                                HorizontalAlignment="Right"
+                                Width="150"
+                                SelectedIndex="{x:Bind ViewModel.SelectedThemeIndex, Mode=TwoWay}">
+                                <ComboBoxItem Content="System" />
+                                <ComboBoxItem Content="Light" />
+                                <ComboBoxItem Content="Dark" />
+                            </ComboBox>
+                        </Grid>
+
+                        <MenuFlyoutSeparator />
+
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Tile size" FontWeight="Medium" />
+                                <TextBlock Text="Default size for items inside tier rows" FontSize="12" Opacity="0.65" />
+                            </StackPanel>
+                            <ComboBox
+                                HorizontalAlignment="Right"
+                                Width="150"
+                                SelectedIndex="{x:Bind ViewModel.SelectedTileSizeIndex, Mode=TwoWay}">
+                                <ComboBoxItem Content="Compact" />
+                                <ComboBoxItem Content="Medium" />
+                                <ComboBoxItem Content="Large" />
+                            </ComboBox>
+                        </Grid>
+
+                        <MenuFlyoutSeparator />
+
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Show item labels" FontWeight="Medium" />
+                                <TextBlock Text="Display text labels below item thumbnails" FontSize="12" Opacity="0.65" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                HorizontalAlignment="Right"
+                                OffContent="Off"
+                                OnContent="On"
+                                IsOn="{x:Bind ViewModel.ShowItemLabels, Mode=TwoWay}" />
+                        </Grid>
+
+                        <MenuFlyoutSeparator />
+
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Tier label width" FontWeight="Medium" />
+                                <TextBlock Text="Width of the colored badge column (px)" FontSize="12" Opacity="0.65" />
+                            </StackPanel>
+                            <NumberBox
+                                HorizontalAlignment="Right"
+                                Width="150"
+                                Minimum="56"
+                                Maximum="220"
+                                SpinButtonPlacementMode="Inline"
+                                Value="{x:Bind ViewModel.TierLabelWidth, Mode=TwoWay}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Behavior -->
+            <StackPanel Spacing="8">
+                <TextBlock Text="Behavior" FontSize="14" FontWeight="SemiBold" Opacity="0.9" />
+                <Border Style="{StaticResource EzCardBorderStyle}" Padding="16">
+                    <StackPanel Spacing="14">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Confirm before deleting" FontWeight="Medium" />
+                                <TextBlock Text="Ask before deleting tier lists, tiers, or templates" FontSize="12" Opacity="0.65" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                HorizontalAlignment="Right"
+                                OffContent="Off"
+                                OnContent="On"
+                                IsOn="{x:Bind ViewModel.ConfirmDelete, Mode=TwoWay}" />
+                        </Grid>
+
+                        <MenuFlyoutSeparator />
+
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="Open last tier list on startup" FontWeight="Medium" />
+                                <TextBlock Text="Resume where you left off automatically" FontSize="12" Opacity="0.65" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                HorizontalAlignment="Right"
+                                OffContent="Off"
+                                OnContent="On"
+                                IsOn="{x:Bind ViewModel.OpenLastListOnStartup, Mode=TwoWay}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Configuration (TOML) -->
+            <StackPanel Spacing="8">
+                <TextBlock Text="TOML Configuration" FontSize="14" FontWeight="SemiBold" Opacity="0.9" />
+                <Border Style="{StaticResource EzCardBorderStyle}" Padding="16">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="config.toml location" FontWeight="Medium" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.ConfigFilePath}"
+                                FontSize="12"
+                                Opacity="0.7"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Open config.toml" Click="OnOpenConfigClick" />
+                            <Button Content="Reload config.toml" Click="OnReloadConfigClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- Storage & Managed Assets -->
+            <StackPanel Spacing="8">
+                <TextBlock Text="Storage &amp; Assets" FontSize="14" FontWeight="SemiBold" Opacity="0.9" />
+                <Border Style="{StaticResource EzCardBorderStyle}" Padding="16">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Data folder" FontWeight="Medium" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.EffectiveDataDirectory, Mode=OneWay}"
+                                FontSize="12"
+                                Opacity="0.7"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Text="{x:Bind ViewModel.StorageStatsText, Mode=OneWay}"
+                                FontSize="12"
+                                Opacity="0.58"
+                                Margin="0,4,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Change Folder..." Click="OnChangeDataDirClick" />
+                            <Button Content="Open Folder" Click="OnOpenDataFolderClick" />
+                            <Button Content="Clean Unused Assets" Click="OnCleanAssetsClick" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

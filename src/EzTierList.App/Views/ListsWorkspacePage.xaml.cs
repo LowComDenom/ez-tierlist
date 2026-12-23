@@ -37,7 +37,8 @@ public sealed partial class ListsWorkspacePage : Page
             async x => { if (await App.Services.FilePicker.PickZipToSaveAsync(x.Title) is { } f) await ViewModel.ExportByIdAsync(x.Id, f.Path); },
             async x => { if (await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete tier list?", $"Remove \"{x.Title}\"? Unused assets can be cleaned up later in Settings.")) await RunSafe(() => ViewModel.DeleteByIdAsync(x.Id)); },
             ViewModel.IsSelectionMode,
-            x => ViewModel.ToggleSelection(x.Id))).ToList();
+            x => ViewModel.ToggleSelection(x.Id),
+            async x => { if (await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete list & stored items?", $"Permanently delete \"{x.Title}\", all of its items, and their stored files from the data store? (Files still used by other lists or templates will be kept.)")) await RunSafe(() => ViewModel.DeleteByIdWithAssetsAsync(x.Id)); })).ToList();
     }
 
     private async Task OpenAndShow(Guid id) { await ViewModel.OpenListAsync(id); ViewModel.IsGridView = false; }
@@ -80,4 +81,5 @@ public sealed partial class ListsWorkspacePage : Page
     private async void OnExportCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await App.Services.FilePicker.PickZipToSaveAsync(d.Title) is { } f) await ViewModel.ExportByIdAsync(d.Id, f.Path); }
     private async void OnDuplicateCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d) await RunSafe(() => ViewModel.DuplicateByIdAsync(d.Id)); }
     private async void OnDeleteCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete tier list?", $"Remove \"{d.Title}\"?")) await RunSafe(() => ViewModel.DeleteByIdAsync(d.Id)); }
+    private async void OnDeleteCurrentWithAssets(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete list & stored items?", $"Permanently delete \"{d.Title}\", all of its items, and their stored files from the data store? (Files still used by other lists or templates will be kept.)")) await RunSafe(() => ViewModel.DeleteByIdWithAssetsAsync(d.Id)); }
 }

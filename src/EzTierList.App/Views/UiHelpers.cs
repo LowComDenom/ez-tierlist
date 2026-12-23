@@ -76,9 +76,12 @@ public sealed class EzWrapPanel : Panel
     }
 }
 
+public sealed record TileDropTag(Guid ItemId);
+
 public static class UiHelpers
 {
     public const string DragItemIdKey = "EzTierItemId";
+    public const string DragBracketSlotKey = "EzDragBracketSlot";
     public static Style? Styled(string key) => Application.Current.Resources[key] as Style;
 
     public static bool TryGetDroppedItemId(DataPackageView dv, out Guid id)
@@ -87,20 +90,36 @@ public static class UiHelpers
         return dv.Properties.TryGetValue(DragItemIdKey, out var raw) && raw is string s && Guid.TryParse(s, out id);
     }
 
+    public static bool TryGetDroppedBracketSlot(DataPackageView dv, out string? slot)
+    {
+        slot = null;
+        if (dv.Properties.TryGetValue(DragBracketSlotKey, out var raw) && raw is string s && !string.IsNullOrWhiteSpace(s))
+        { slot = s; return true; }
+        return false;
+    }
+
     public static void HandleDragOver(DragEventArgs e, string moveCaption = "Move here")
     {
         if (e.DataView.Properties.ContainsKey(DragItemIdKey)) { e.AcceptedOperation = DataPackageOperation.Move; e.DragUIOverride.Caption = moveCaption; e.Handled = true; }
         else if (e.DataView.Contains(StandardDataFormats.StorageItems)) { e.AcceptedOperation = DataPackageOperation.Copy; e.DragUIOverride.Caption = "Attach file(s)"; e.Handled = true; }
     }
 
-    public static void AttachDrop(UIElement target, string moveCaption, Func<Guid, Task> onItem, Func<List<string>, Task> onFiles)
+    public static void AttachDrop(UIElement target, string moveCaption, Func<Guid, Task> onItem, Func<List<string>, Task> onFiles) =>
+        AttachDrop(target, moveCaption, (id, _) => onItem(id), onFiles);
+
+    public static void AttachDrop(UIElement target, string moveCaption, Func<Guid, string?, Task> onItem, Func<List<string>, Task> onFiles)
     {
         target.AllowDrop = true;
         target.DragOver += (_, e) => HandleDragOver(e, moveCaption);
         target.Drop += async (_, e) =>
         {
             e.Handled = true;
-            if (TryGetDroppedItemId(e.DataView, out var id)) { await onItem(id); return; }
+            if (TryGetDroppedItemId(e.DataView, out var id))
+            {
+                TryGetDroppedBracketSlot(e.DataView, out var slot);
+                await onItem(id, slot);
+                return;
+            }
             if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
             var def = e.GetDeferral();
             try
@@ -112,10 +131,39 @@ public static class UiHelpers
         };
     }
 
-    public static void StartDrag(UIElement el, TierItemViewModel item)
+    public static void AttachItemSwapDrop(FrameworkElement target, Guid targetItemId, TierListEditorViewModel vm)
+    {
+        target.AllowDrop = true;
+        target.DragOver += (_, e) =>
+        {
+            if (!TryGetDroppedItemId(e.DataView, out var srcId)) return;
+            e.Handled = true;
+            if (srcId == targetItemId) { e.AcceptedOperation = DataPackageOperation.None; return; }
+            e.AcceptedOperation = DataPackageOperation.Move;
+            e.DragUIOverride.Caption = "Swap items";
+            target.Opacity = 0.65;
+        };
+        target.DragLeave += (_, _) => target.Opacity = 1.0;
+        target.Drop += async (_, e) =>
+        {
+            target.Opacity = 1.0;
+            if (!TryGetDroppedItemId(e.DataView, out var srcId)) return;
+            e.Handled = true;
+            if (srcId == targetItemId) return;
+            TryGetDroppedBracketSlot(e.DataView, out var srcSlot);
+            await vm.SwapItemsAsync(srcId, targetItemId, srcSlot);
+        };
+    }
+
+    public static void StartDrag(UIElement el, TierItemViewModel item, string? bracketSlot = null)
     {
         el.CanDrag = true;
-        el.DragStarting += (_, a) => { a.Data.RequestedOperation = DataPackageOperation.Move; a.Data.Properties[DragItemIdKey] = item.Id.ToString("D"); };
+        el.DragStarting += (_, a) =>
+        {
+            a.Data.RequestedOperation = DataPackageOperation.Move;
+            a.Data.Properties[DragItemIdKey] = item.Id.ToString("D");
+            if (!string.IsNullOrWhiteSpace(bracketSlot)) a.Data.Properties[DragBracketSlotKey] = bracketSlot;
+        };
     }
 
     public static MenuFlyoutItem MenuItem(string text, string glyph, Action onClick, bool enabled = true)
@@ -232,8 +280,10 @@ public static class UiHelpers
                 AttachResizeGrip(visual, border, border, nativeDrag, border, visualRow, tileW, tileH, h => _ = vm.SetItemCustomSizeAsync(item.Id, h));
         }
 
+        border.Tag = new TileDropTag(item.Id);
         ToolTipService.SetToolTip(border, item.TooltipText);
         if (nativeDrag) StartDrag(border, item);
+        if (!vm.IsTierSelectionMode) AttachItemSwapDrop(border, item.Id, vm);
         border.DoubleTapped += (_, e) => { e.Handled = true; if (item.HasAttachedFile) vm.OpenItemFile(item); else onEdit(item); };
 
         var menu = new MenuFlyout(); App.Services.ApplyTheme(menu);

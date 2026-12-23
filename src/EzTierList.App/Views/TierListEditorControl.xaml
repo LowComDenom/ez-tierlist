@@ -60,7 +60,6 @@
                     <ComboBoxItem Content="Alignment Chart" /><ComboBoxItem Content="Bracket" /><ComboBoxItem Content="Spectrum" /><ComboBoxItem Content="Quadrant Chart" />
                 </ComboBox>
                 <Button Padding="7,6" ToolTipService.ToolTip="Layout &amp; aspect ratio options" Visibility="{x:Bind ViewModel.SupportsLayoutOptions, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnLayoutOptions"><FontIcon Glyph="&#xE9E9;" FontSize="13" /></Button>
-                <Button Content="{x:Bind ViewModel.AddTierButtonLabel, Mode=OneWay}" Visibility="{x:Bind ViewModel.SupportsAddTier, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnAddTier" />
                 <Button Padding="7,6" ToolTipService.ToolTip="Focus mode (hide everything except tier list)" Click="OnEnterFocus"><FontIcon Glyph="&#xE740;" FontSize="13" /></Button>
                 <Button Padding="7,6" ToolTipService.ToolTip="Save tier list as PNG" Click="OnExportPng"><FontIcon Glyph="&#xEB9F;" FontSize="13" /></Button>
                 <Button Style="{StaticResource AccentButtonStyle}" Content="Export .zip" Click="OnExport" />
@@ -69,30 +68,35 @@
                     <Button.Flyout>
                         <MenuFlyout x:Name="MoreMenu">
                             <MenuFlyoutItem Text="Save as Template" Click="OnSaveAsTemplate" />
-                            <MenuFlyoutItem Text="Select multiple tiers" IsEnabled="{x:Bind ViewModel.SupportsTierSelection, Mode=OneWay}" Click="OnEnterTierSelect" />
-                            <MenuFlyoutItem Text="Reset all items to unranked" Click="OnResetAll" />
                             <MenuFlyoutItem Text="Duplicate list" Click="OnDuplicate" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="Delete list" Click="OnDelete" />
+                            <MenuFlyoutItem Text="Delete list &amp; stored items" Click="OnDeleteWithAssets" />
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
             </StackPanel>
         </Grid>
 
-        <Border x:Name="TierSelectionBar" Grid.Row="1" Style="{StaticResource EzSecondaryCardBorderStyle}" Padding="12,8" Visibility="{x:Bind ViewModel.IsTierSelectionMode, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-            <Grid>
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="{x:Bind ViewModel.SelectedTierSummaryText, Mode=OneWay}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Button Content="Select All" Click="OnSelectAllTiers" />
-                    <Button Content="Clear" IsEnabled="{x:Bind ViewModel.HasSelectedTiers, Mode=OneWay}" Click="OnClearTierSelection" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                    <Button Content="Delete Selected" IsEnabled="{x:Bind ViewModel.HasSelectedTiers, Mode=OneWay}" Click="OnDeleteSelectedTiers" />
-                    <Button Style="{StaticResource AccentButtonStyle}" Content="Done" Click="OnExitTierSelect" />
-                </StackPanel>
-            </Grid>
-        </Border>
+        <Grid x:Name="TierBarHost" Grid.Row="1">
+            <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind ViewModel.ShowTierActionsBar, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                <Button Content="{x:Bind ViewModel.AddTierButtonLabel, Mode=OneWay}" Visibility="{x:Bind ViewModel.SupportsAddTier, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnAddTier" />
+                <Button Content="Select Multiple Tiers" IsEnabled="{x:Bind ViewModel.SupportsTierSelection, Mode=OneWay}" Click="OnEnterTierSelect" />
+            </StackPanel>
+            <Border x:Name="TierSelectionBar" Style="{StaticResource EzSecondaryCardBorderStyle}" Padding="12,8" Visibility="{x:Bind ViewModel.IsTierSelectionMode, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind ViewModel.SelectedTierSummaryText, Mode=OneWay}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Button Content="Select All" Click="OnSelectAllTiers" />
+                        <Button Content="Clear" IsEnabled="{x:Bind ViewModel.HasSelectedTiers, Mode=OneWay}" Click="OnClearTierSelection" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Content="Delete Selected" IsEnabled="{x:Bind ViewModel.HasSelectedTiers, Mode=OneWay}" Click="OnDeleteSelectedTiers" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Content="Done" Click="OnExitTierSelect" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
 
         <views:LayoutSurface x:Name="Surface" Grid.Row="2" EditItemRequested="OnEditItem" />
 
@@ -101,6 +105,7 @@
                 <Grid>
                     <TextBlock Text="Drop images or files anywhere here" FontSize="12" Opacity="0.55" VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                        <Button Content="Reset All Items" IsEnabled="{x:Bind ViewModel.HasPlacedItems, Mode=OneWay}" ToolTipService.ToolTip="Move all ranked items back to unranked" Click="OnResetAll" />
                         <Button Content="Reset Sizes" IsEnabled="{x:Bind ViewModel.HasCustomSizedUnrankedItems, Mode=OneWay}" ToolTipService.ToolTip="Reset thumbnail sizes in this pool" Click="OnResetUnrankedSizes" />
                         <Button Content="+ Text Item" Click="OnAddText" />
                         <Button Style="{StaticResource AccentButtonStyle}" Content="+ Add Files" Click="OnAddFiles" />

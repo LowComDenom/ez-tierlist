@@ -265,10 +265,37 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
 
     public async Task DeleteByIdAsync(Guid id)
     {
+        if (Editor.Document?.Id == id) Editor.CancelPendingSave();
         var title = Lists.FirstOrDefault(s => s.Id == id)?.Title ?? "Tier list";
         await _services.TierListRepository.DeleteAsync(id);
         await LoadLibraryAsync(preserveSelection: IsGridView && Editor.Document?.Id != id);
         _services.Notify("List deleted", $"Removed \"{title}\".", InfoBarSeverity.Informational);
+    }
+
+    public async Task DeleteByIdWithAssetsAsync(Guid id)
+    {
+        if (Editor.Document?.Id == id) Editor.CancelPendingSave();
+        var doc = Editor.Document?.Id == id ? Editor.Document : await _services.TierListRepository.GetAsync(id);
+        var title = doc?.Title ?? Lists.FirstOrDefault(s => s.Id == id)?.Title ?? "Tier list";
+        var candidates = doc?.GetReferencedAssetIds() ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await _services.TierListRepository.DeleteAsync(id);
+
+        var stillReferenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var l in await _services.TierListRepository.GetAllAsync()) stillReferenced.UnionWith(l.GetReferencedAssetIds());
+        foreach (var t in await _services.TemplateRepository.ListAsync()) stillReferenced.UnionWith(t.GetReferencedAssetIds());
+
+        var toDelete = candidates.Where(a => !stillReferenced.Contains(a)).ToList();
+        var sharedCount = candidates.Count - toDelete.Count;
+        var (removed, bytes) = await _services.AssetStore.DeleteAssetsAsync(toDelete);
+        _services.AssetVisuals.Evict(toDelete);
+
+        await LoadLibraryAsync(preserveSelection: IsGridView && Editor.Document?.Id != id);
+        var detail = removed > 0
+            ? $"Removed \"{title}\" and {removed} stored file(s) ({bytes / (1024.0 * 1024.0):F2} MB reclaimed)."
+            : $"Removed \"{title}\".";
+        if (sharedCount > 0) detail += $" Kept {sharedCount} file(s) still used by other lists or templates.";
+        _services.Notify("List & stored items deleted", detail, InfoBarSeverity.Informational);
     }
 
     public async Task SaveAsTemplateAsync(string name, string? desc, bool includeItems, string? category = null)
@@ -313,6 +340,7 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         var ids = GetOrderedSelectedIds();
         if (ids.Count == 0) return;
         var deletedActive = Editor.Document is { } d && _selectedIds.Contains(d.Id);
+        if (deletedActive) Editor.CancelPendingSave();
         foreach (var id in ids) await _services.TierListRepository.DeleteAsync(id);
         IsSelectionMode = false;
         await LoadLibraryAsync(preserveSelection: !deletedActive);

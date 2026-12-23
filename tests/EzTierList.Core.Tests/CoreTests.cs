@@ -436,4 +436,98 @@ public sealed class CoreTests : IDisposable
         Assert.Empty(Directory.GetFiles(repo.ListsDirectory, "*.tmp"));
         Assert.NotNull(await repo.GetAsync(doc.Id));
     }
+
+    [Fact]
+    public async Task AssetStore_DeleteAssets_RemovesOnlySpecifiedAssetsAndReclaimsBytes()
+    {
+        var store = new AssetStore(Sub("del-store"));
+        var files = Sub("del-files");
+        var (aPath, bPath) = (Path.Combine(files, "a.png"), Path.Combine(files, "b.png"));
+        await File.WriteAllBytesAsync(aPath, Encoding.UTF8.GetBytes("asset-one-payload"));
+        await File.WriteAllBytesAsync(bPath, Encoding.UTF8.GetBytes("asset-two-keep"));
+
+        var (a, b) = (await store.ImportFileAsync(aPath), await store.ImportFileAsync(bPath));
+        var aDisk = store.GetAssetFilePath(a.Id)!;
+        var bDisk = store.GetAssetFilePath(b.Id)!;
+
+        var (removed, bytes) = await store.DeleteAssetsAsync([a.Id, "non-existent"]);
+        Assert.Equal(1, removed);
+        Assert.Equal(a.SizeBytes, bytes);
+        Assert.False(File.Exists(aDisk));
+        Assert.Null(store.TryGetRecord(a.Id));
+        Assert.True(File.Exists(bDisk));
+        Assert.NotNull(store.TryGetRecord(b.Id));
+
+        // Re-opening store confirms index.json was persisted without deleted asset
+        var reloaded = new AssetStore(Path.GetDirectoryName(store.AssetsDirectory)!);
+        await reloaded.InitializeAsync();
+        Assert.Null(reloaded.TryGetRecord(a.Id));
+        Assert.NotNull(reloaded.TryGetRecord(b.Id));
+    }
+
+    [Fact]
+    public void SwapItems_WorksAcrossAllLayoutsAndUnrankedPool()
+    {
+        // Classic: within tier, across tiers, tier <-> unranked, unranked <-> unranked, and self-swap no-op
+        var classic = new TierListDocument { Tiers = [new() { Name = "S" }, new() { Name = "A" }] };
+        var (a, b, c, d, e) = (new TierItem { Label = "A" }, new TierItem { Label = "B" }, new TierItem { Label = "C" }, new TierItem { Label = "D" }, new TierItem { Label = "E" });
+        classic.AddItem(a, classic.Tiers[0].Id); classic.AddItem(b, classic.Tiers[0].Id);
+        classic.AddItem(c, classic.Tiers[1].Id);
+        classic.AddItem(d); classic.AddItem(e);
+
+        Assert.False(classic.SwapItems(a.Id, a.Id));
+        Assert.True(classic.SwapItems(a.Id, b.Id));
+        Assert.Equal([b.Id, a.Id], classic.Tiers[0].ItemIds);
+
+        Assert.True(classic.SwapItems(a.Id, c.Id));
+        Assert.Equal([b.Id, c.Id], classic.Tiers[0].ItemIds);
+        Assert.Equal([a.Id], classic.Tiers[1].ItemIds);
+
+        Assert.True(classic.SwapItems(c.Id, d.Id));
+        Assert.Equal([b.Id, d.Id], classic.Tiers[0].ItemIds);
+        Assert.Equal([c.Id, e.Id], classic.UnrankedItemIds);
+
+        Assert.True(classic.SwapItems(c.Id, e.Id));
+        Assert.Equal([e.Id, c.Id], classic.UnrankedItemIds);
+
+        // Bracket: slot <-> slot (with explicit slot keys), slot <-> unranked, unranked <-> unranked
+        var bracket = new TierListDocument { Layout = TierListLayout.Bracket, LayoutOptions = new() { BracketSize = 4 } };
+        var (b1, b2, b3, b4) = (new TierItem { Label = "1" }, new TierItem { Label = "2" }, new TierItem { Label = "3" }, new TierItem { Label = "4" });
+        foreach (var it in new[] { b1, b2, b3, b4 }) bracket.AddItem(it);
+        bracket.SetBracketSlot("r0_s0", b1.Id);
+        bracket.SetBracketSlot("r0_s1", b2.Id);
+        bracket.AdvanceBracketSlot("r0_s0"); // b1 also occupies r1_s0
+
+        Assert.True(bracket.SwapItems(b1.Id, b2.Id, "r0_s0", "r0_s1"));
+        Assert.Equal(b2.Id, bracket.BracketSlots["r0_s0"]);
+        Assert.Equal(b1.Id, bracket.BracketSlots["r0_s1"]);
+        Assert.Equal(b1.Id, bracket.BracketSlots["r1_s0"]);
+
+        Assert.True(bracket.SwapItems(b3.Id, b2.Id, null, "r0_s0"));
+        Assert.Equal(b3.Id, bracket.BracketSlots["r0_s0"]);
+        Assert.Equal([b2.Id, b4.Id], bracket.UnrankedItemIds);
+
+        Assert.True(bracket.SwapItems(b2.Id, b4.Id));
+        Assert.Equal([b4.Id, b2.Id], bracket.UnrankedItemIds);
+
+        // Quadrant / Spectrum: placed <-> placed, placed <-> unranked, unranked <-> placed
+        var quad = new TierListDocument { Layout = TierListLayout.QuadrantChart };
+        var (q1, q2, q3) = (new TierItem { Label = "Q1" }, new TierItem { Label = "Q2" }, new TierItem { Label = "Q3" });
+        foreach (var it in new[] { q1, q2, q3 }) quad.AddItem(it);
+        quad.SetItemPosition(q1.Id, 0.2, 0.3);
+        quad.SetItemPosition(q2.Id, 0.8, 0.7);
+
+        Assert.True(quad.SwapItems(q1.Id, q2.Id));
+        Assert.Equal((0.8, 0.7), (quad.ItemPositions[q1.Id].X, quad.ItemPositions[q1.Id].Y));
+        Assert.Equal((0.2, 0.3), (quad.ItemPositions[q2.Id].X, quad.ItemPositions[q2.Id].Y));
+
+        Assert.True(quad.SwapItems(q3.Id, q1.Id));
+        Assert.Equal((0.8, 0.7), (quad.ItemPositions[q3.Id].X, quad.ItemPositions[q3.Id].Y));
+        Assert.False(quad.ItemPositions.ContainsKey(q1.Id));
+        Assert.Equal([q1.Id], quad.UnrankedItemIds);
+
+        Assert.True(quad.SwapItems(q2.Id, q1.Id));
+        Assert.Equal((0.2, 0.3), (quad.ItemPositions[q1.Id].X, quad.ItemPositions[q1.Id].Y));
+        Assert.Equal([q2.Id], quad.UnrankedItemIds);
+    }
 }

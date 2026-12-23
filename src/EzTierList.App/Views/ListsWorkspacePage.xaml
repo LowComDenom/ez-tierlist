@@ -77,7 +77,7 @@
                 <Button Content="Clear search" HorizontalAlignment="Center" Click="OnClearSearch" />
             </StackPanel>
             <Grid x:Name="CardsHost" Visibility="{x:Bind ViewModel.ShowGridView, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-            <views:TierListEditorControl ViewModel="{x:Bind ViewModel.Editor}" Visibility="{x:Bind ViewModel.ShowEditorView, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" SaveAsTemplateRequested="OnSaveAsTemplate" ExportRequested="OnExportCurrent" DuplicateListRequested="OnDuplicateCurrent" DeleteListRequested="OnDeleteCurrent" />
+            <views:TierListEditorControl ViewModel="{x:Bind ViewModel.Editor}" Visibility="{x:Bind ViewModel.ShowEditorView, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" SaveAsTemplateRequested="OnSaveAsTemplate" ExportRequested="OnExportCurrent" DuplicateListRequested="OnDuplicateCurrent" DeleteListRequested="OnDeleteCurrent" DeleteListWithAssetsRequested="OnDeleteCurrentWithAssets" />
         </Grid>
     </Grid>
 </Page>

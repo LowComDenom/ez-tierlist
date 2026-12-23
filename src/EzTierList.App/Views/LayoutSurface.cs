@@ -32,6 +32,10 @@ public sealed class LayoutSurface : ContentControl
     private Guid? _dragId;
     private FrameworkElement? _dragEl;
     private double _dragX, _dragY, _dragW, _dragH;
+    private Point _planeDragStart;
+    private bool _planeDragMoved;
+    private Border? _swapHoverTile;
+    private Guid? _swapHoverId;
     private bool _isPanning, _panMoved;
     private Point _panStartPt;
     private double _panStartTx, _panStartTy;
@@ -446,7 +450,8 @@ public sealed class LayoutSurface : ContentControl
             var card = new Border { Width = 760, MinHeight = minH, Style = UiHelpers.Styled(selected ? "EzSelectedCardBorderStyle" : "EzCardBorderStyle") };
             if (selecting) card.Tapped += (_, _) => _vm.ToggleTierSelection(tier.Id);
             else UiHelpers.AttachDrop(card, occ is null ? $"Place in {tier.Name}" : $"Swap / place in {tier.Name}",
-                id => _vm.MoveItemAsync(id, tier.Id), ps => _vm.AddFilesAsync(new[] { ps[0] }, tier.Id));
+                id => occ is not null ? (id == occ.Id ? Task.CompletedTask : _vm.SwapItemsAsync(id, occ.Id)) : _vm.MoveItemAsync(id, tier.Id),
+                ps => _vm.AddFilesAsync(new[] { ps[0] }, tier.Id));
 
             var g = new Grid();
             g.ColumnDefinitions.Add(new() { Width = new(82) }); g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
@@ -637,7 +642,9 @@ public sealed class LayoutSurface : ContentControl
     {
         var occ = doc.BracketSlots.TryGetValue(key, out var id) && _vm!.ItemViewModels.TryGetValue(id, out var ivm) ? ivm : null;
         var b = new Border { MinHeight = isChamp ? 76 : 48, Padding = new(8, 6, 8, 6), Style = UiHelpers.Styled(isChamp ? "EzBracketChampionBorderStyle" : "EzCardBorderStyle"), CornerRadius = new(6) };
-        UiHelpers.AttachDrop(b, isChamp ? "Crown champion" : "Place entrant", d => _vm!.SetBracketSlotAsync(key, d), ps => _vm!.AddFilesAsync(ps, bracketSlot: key));
+        UiHelpers.AttachDrop(b, occ is not null ? "Swap entrants" : (isChamp ? "Crown champion" : "Place entrant"),
+            (d, srcSlot) => occ is not null ? (d == occ.Id ? Task.CompletedTask : _vm!.SwapItemsAsync(d, occ.Id, srcSlot, key)) : _vm!.SetBracketSlotAsync(key, d),
+            ps => _vm!.AddFilesAsync(ps, bracketSlot: key));
 
         if (occ is null)
         {
@@ -671,7 +678,7 @@ public sealed class LayoutSurface : ContentControl
         if (!isChamp) { var adv = new Button { Padding = new(6, 4, 6, 4), Content = new FontIcon { Glyph = "\uE72A", FontSize = 11 } }; ToolTipService.SetToolTip(adv, "Advance winner"); adv.Click += async (_, _) => await _vm!.AdvanceBracketSlotAsync(key); Grid.SetColumn(adv, 2); row.Children.Add(adv); }
         else { var tr = new FontIcon { Glyph = "\uE734", FontSize = 16, Foreground = ColorHelperEx.ToBrush("#E5C07B"), VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(tr, 2); row.Children.Add(tr); }
 
-        b.Child = row; ToolTipService.SetToolTip(b, occ.TooltipText); UiHelpers.StartDrag(b, occ);
+        b.Child = row; ToolTipService.SetToolTip(b, occ.TooltipText); UiHelpers.StartDrag(b, occ, key);
         b.DoubleTapped += (_, e) => { e.Handled = true; if (occ.HasAttachedFile) _vm!.OpenItemFile(occ); else EditItemRequested?.Invoke(this, occ); };
         var menu = new MenuFlyout(); App.Services.ApplyTheme(menu);
         if (!isChamp) { menu.Items.Add(UiHelpers.MenuItem("Advance winner", "\uE72A", () => _ = _vm!.AdvanceBracketSlotAsync(key))); menu.Items.Add(new MenuFlyoutSeparator()); }
@@ -698,8 +705,18 @@ public sealed class LayoutSurface : ContentControl
             Child = new TextBlock { Text = text, FontSize = is2D ? 12 : 13, FontWeight = FontWeights.SemiBold, MaxWidth = wrap ? 92 : double.PositiveInfinity, TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextAlignment = TextAlignment.Center }
         };
 
+        var placedTiles = new List<(Guid Id, Border Tile)>();
+
+        void ClearSwapHover()
+        {
+            if (_swapHoverTile is not null) { _swapHoverTile.Opacity = 1.0; _swapHoverTile = null; }
+            _swapHoverId = null;
+        }
+
         void WireCanvas()
         {
+            ClearSwapHover();
+            placedTiles.Clear();
             canvas.Children.Clear();
             var (w, h) = (plane.ActualWidth, plane.ActualHeight);
             if (w < 80 || h < 80) return;
@@ -747,9 +764,13 @@ public sealed class LayoutSurface : ContentControl
                 {
                     if (!a.GetCurrentPoint(tile).Properties.IsLeftButtonPressed) return;
                     _dragId = id; _dragEl = tile; _dragX = pos.X; _dragY = pos.Y; _dragW = tw; _dragH = th;
+                    _planeDragStart = a.GetCurrentPoint(canvas).Position;
+                    _planeDragMoved = false;
+                    Canvas.SetZIndex(tile, 100);
                     canvas.CapturePointer(a.Pointer); a.Handled = true;
                 };
                 Canvas.SetLeft(tile, left); Canvas.SetTop(tile, top); canvas.Children.Add(tile);
+                placedTiles.Add((id, tile));
             }
         }
 
@@ -757,20 +778,61 @@ public sealed class LayoutSurface : ContentControl
         {
             if (_dragId is null || _dragEl is null) return;
             var pt = a.GetCurrentPoint(canvas).Position;
+            if (!_planeDragMoved && Math.Abs(pt.X - _planeDragStart.X) <= 3 && Math.Abs(pt.Y - _planeDragStart.Y) <= 3) return;
+            _planeDragMoved = true;
+
             var uw = Math.Max(1, plane.ActualWidth - _dragW);
             var uh = Math.Max(1, plane.ActualHeight - _dragH - labelH);
             _dragX = Math.Clamp((pt.X - _dragW / 2) / uw, 0, 1);
             _dragY = is2D ? Math.Clamp((pt.Y - _dragH / 2) / uh, 0, 1) : 0.5;
             Canvas.SetLeft(_dragEl, _dragX * uw);
             if (is2D) Canvas.SetTop(_dragEl, _dragY * uh);
+
+            (Guid Id, Border Tile)? hit = null;
+            for (var i = placedTiles.Count - 1; i >= 0; i--)
+            {
+                var cand = placedTiles[i];
+                if (cand.Id == _dragId) continue;
+                var cl = Canvas.GetLeft(cand.Tile); var ct = Canvas.GetTop(cand.Tile);
+                var cw = cand.Tile.ActualWidth > 0 ? cand.Tile.ActualWidth : cand.Tile.Width;
+                var ch = cand.Tile.ActualHeight > 0 ? cand.Tile.ActualHeight : cand.Tile.Height;
+                if (pt.X >= cl && pt.X <= cl + cw && pt.Y >= ct && pt.Y <= ct + ch) { hit = cand; break; }
+            }
+            if (hit?.Tile != _swapHoverTile)
+            {
+                ClearSwapHover();
+                if (hit is { } h) { _swapHoverTile = h.Tile; _swapHoverId = h.Id; _swapHoverTile.Opacity = 0.65; }
+            }
         };
-        canvas.PointerReleased += async (_, _) =>
+        canvas.PointerReleased += async (_, a) =>
         {
             if (_dragId is not { } id) return;
-            var (x, y) = (_dragX, _dragY); _dragId = null; _dragEl = null; canvas.ReleasePointerCaptures();
+            var (x, y) = (_dragX, _dragY);
+            var moved = _planeDragMoved;
+            var hoverTarget = _swapHoverId;
+            if (_dragEl is not null) Canvas.SetZIndex(_dragEl, 0);
+            ClearSwapHover();
+            _dragId = null; _dragEl = null; _planeDragMoved = false; canvas.ReleasePointerCaptures();
+            if (!moved) return;
+
+            if (hoverTarget is { } swapId) { await _vm.SwapItemsAsync(id, swapId); return; }
+
+            if (XamlRoot?.Content is UIElement rootEl)
+            {
+                var rootPt = a.GetCurrentPoint(null).Position;
+                foreach (var el in VisualTreeHelper.FindElementsInHostCoordinates(rootPt, rootEl))
+                    if (el is FrameworkElement { Tag: TileDropTag tag } && tag.ItemId != id)
+                    { await _vm.SwapItemsAsync(id, tag.ItemId); return; }
+            }
+
             await _vm.SetItemPositionAsync(id, x, y);
         };
-        canvas.PointerCaptureLost += (_, _) => { _dragId = null; _dragEl = null; };
+        canvas.PointerCaptureLost += (_, _) =>
+        {
+            if (_dragEl is not null) Canvas.SetZIndex(_dragEl, 0);
+            ClearSwapHover();
+            _dragId = null; _dragEl = null; _planeDragMoved = false;
+        };
 
         if (is2D)
         {

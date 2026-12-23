@@ -143,6 +143,32 @@ public sealed class AssetStore
         finally { _gate.Release(); }
     }
 
+    public async Task<(int RemovedCount, long BytesReclaimed)> DeleteAssetsAsync(IEnumerable<string> assetIds, CancellationToken ct = default)
+    {
+        var targets = new HashSet<string>(assetIds.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
+        if (targets.Count == 0) return (0, 0);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            EnsureLoaded();
+            int removed = 0; long reclaimed = 0;
+            foreach (var id in targets)
+            {
+                if (!_index.TryGetValue(id, out var rec)) continue;
+                var fp = Path.Combine(AssetsDirectory, rec.StoredFileName);
+                if (File.Exists(fp))
+                {
+                    try { var info = new FileInfo(fp); var len = info.Length; info.Delete(); reclaimed += len; removed++; }
+                    catch { continue; }
+                }
+                _index.Remove(id);
+            }
+            await JsonDefaults.WriteAtomicAsync(_indexPath, _index.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList(), ct);
+            return (removed, reclaimed);
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<(int RemovedCount, long BytesReclaimed)> CleanupOrphanedAssetsAsync(ISet<string> referencedAssetIds, CancellationToken ct = default)
     {
         var refs = new HashSet<string>(referencedAssetIds, StringComparer.OrdinalIgnoreCase);

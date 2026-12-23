@@ -18,6 +18,7 @@ public sealed partial class FaqPage : Page
         new("Ctrl + 0  (or click %)", "Reset both zoom and pan back to the default centered view."),
         new("Right-click + Drag", "Drag in any empty area of the canvas to pan freely around large lists."),
         new("Wheel / Shift + Wheel", "Scroll the canvas vertically or horizontally."),
+        new("Drag item onto item", "Swap the two items' exact positions anywhere—within or across tiers, ranks, bracket slots, charts, or the unranked tray."),
         new("Drag bottom-right corner", "Hover over any item tile and drag its corner handle to resize that thumbnail (48–320 px)."),
         new("Double-click item", "Open an attached file in its default Windows app, or edit a text-only item."),
         new("Right-click item", "Edit item details, reset thumbnail size, open or reveal its file, move to unranked, or remove."),
@@ -105,12 +106,16 @@ public sealed partial class FaqPage : Page
             new("How do I rename, recolor, reorder, clear, or delete a tier?",
             [
                 "Click any tier's colored label badge to open its quick editor. From there you can rename the tier, pick a new color (or enter a hex code), Move Up / Move Down, Clear its items back to the unranked tray, or Delete Tier.",
-                "Use the + Tier (or + Rank / + Cell) button in the toolbar whenever you want to add another row or cell."
+                "Use the + Tier (or + Rank) button positioned right above the tiers whenever you want to add another row."
             ]),
             new("How do I delete multiple tiers at once?",
             [
-                "Click the ⋯ (More list actions) button in the editor toolbar and choose Select multiple tiers. Click the tiers you want to remove (or use Select All), then click Delete Selected.",
+                "Click Select Multiple Tiers directly above the tiers, click the tiers you want to remove (or use Select All), and click Delete Selected.",
                 "Any items inside deleted tiers are moved safely back to the bottom unranked tray, and the entire deletion can be undone with Ctrl+Z."
+            ]),
+            new("How do I reset all ranked items back to the bottom tray?",
+            [
+                "Click Reset All Items next to Reset Sizes in the bottom item tray. Every placed item returns to the unranked pool (and can be undone with Ctrl+Z)."
             ])
         ]),
         new("Canvas, Zooming & Panning",
@@ -157,7 +162,7 @@ public sealed partial class FaqPage : Page
             new("What does Clean Unused Assets do?",
             [
                 "When you attach a file or image, ez-tierlist stores one deduplicated copy in your Data folder so moving or deleting the original file on your PC won't break your tier list.",
-                "Over time, if you delete lists or remove items, old files may no longer be referenced anywhere. Click Clean Unused Assets in Settings to safely remove unreferenced files and reclaim disk space."
+                "If you want to delete a list along with all of its stored files immediately, open the ⋯ menu and choose Delete list & stored items (any file still used by another list or template is safely kept). You can also click Clean Unused Assets in Settings at any time to remove unreferenced files and reclaim disk space."
             ]),
             new("Where can I find crash logs if something goes wrong?",
             [

@@ -13,7 +13,7 @@ public sealed partial class TierListEditorControl : UserControl
         DependencyProperty.Register(nameof(ViewModel), typeof(TierListEditorViewModel), typeof(TierListEditorControl), new PropertyMetadata(null, OnVmChanged));
 
     public TierListEditorViewModel ViewModel { get => (TierListEditorViewModel)GetValue(ViewModelProperty); set => SetValue(ViewModelProperty, value); }
-    public event EventHandler? SaveAsTemplateRequested, ExportRequested, DuplicateListRequested, DeleteListRequested;
+    public event EventHandler? SaveAsTemplateRequested, ExportRequested, DuplicateListRequested, DeleteListRequested, DeleteListWithAssetsRequested;
 
     public TierListEditorControl()
     {
@@ -53,6 +53,7 @@ public sealed partial class TierListEditorControl : UserControl
     {
         if (enabled && ViewModel is not null) ViewModel.IsTierSelectionMode = false;
         HeaderBar.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        TierBarHost.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         UnrankedTray.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         ExitFocusButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -109,6 +110,7 @@ public sealed partial class TierListEditorControl : UserControl
     private void OnExport(object s, RoutedEventArgs e) => ExportRequested?.Invoke(this, EventArgs.Empty);
     private void OnDuplicate(object s, RoutedEventArgs e) => DuplicateListRequested?.Invoke(this, EventArgs.Empty);
     private void OnDelete(object s, RoutedEventArgs e) => DeleteListRequested?.Invoke(this, EventArgs.Empty);
+    private void OnDeleteWithAssets(object s, RoutedEventArgs e) => DeleteListWithAssetsRequested?.Invoke(this, EventArgs.Empty);
     private async void OnResetAll(object s, RoutedEventArgs e) => await ViewModel.ResetAllToUnrankedAsync();
     private async void OnResetUnrankedSizes(object s, RoutedEventArgs e) => await ViewModel.ResetUnrankedThumbnailSizesAsync();
     private async void OnAddFiles(object s, RoutedEventArgs e) { var fs = await App.Services.FilePicker.PickFilesAsync(); if (fs.Count > 0) await ViewModel.AddFilesAsync(fs.Select(f => f.Path)); }

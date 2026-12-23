@@ -18,7 +18,8 @@ public sealed class LibraryCardBuilder
         Action<LibraryCardViewModel> onExport,
         Action<LibraryCardViewModel> onDelete,
         bool isSelectionMode = false,
-        Action<LibraryCardViewModel>? onToggleSelect = null)
+        Action<LibraryCardViewModel>? onToggleSelect = null,
+        Action<LibraryCardViewModel>? onDeleteWithAssets = null)
     {
         var border = new Border
         {
@@ -110,6 +111,8 @@ public sealed class LibraryCardBuilder
         menu.Items.Add(UiHelpers.MenuItem("Export .zip", "\uEDE1", () => onExport(card)));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(UiHelpers.MenuItem("Delete", "\uE74D", () => onDelete(card)));
+        if (onDeleteWithAssets is not null)
+            menu.Items.Add(UiHelpers.MenuItem("Delete list & stored items", "\uE74D", () => onDeleteWithAssets(card)));
         var more = new Button { Padding = new(8, 6, 8, 6), Content = new FontIcon { Glyph = "\uE712", FontSize = 14 }, Flyout = menu };
         ToolTipService.SetToolTip(more, "More actions");
         Grid.SetColumn(more, 1); actions.Children.Add(more);

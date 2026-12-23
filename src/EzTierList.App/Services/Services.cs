@@ -122,6 +122,7 @@ public sealed class AssetVisualService(AssetStore store)
     private AssetStore _store = store;
 
     public void UpdateAssetStore(AssetStore store) { _store = store; _cache.Clear(); _ratios.Clear(); }
+    public void Evict(IEnumerable<string> assetIds) { foreach (var id in assetIds) { _cache.Remove(id); _ratios.Remove(id); } }
 
     public double? GetNaturalAspectRatio(string? assetId) =>
         !string.IsNullOrWhiteSpace(assetId) && _ratios.TryGetValue(assetId, out var r) ? r : null;

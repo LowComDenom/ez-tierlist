@@ -143,6 +143,92 @@ public sealed class TierListDocument
         return true;
     }
 
+    public bool SwapItems(Guid firstId, Guid secondId, string? firstBracketSlot = null, string? secondBracketSlot = null)
+    {
+        if (firstId == secondId || !Items.ContainsKey(firstId) || !Items.ContainsKey(secondId)) return false;
+
+        if (Layout is TierListLayout.Spectrum or TierListLayout.QuadrantChart)
+        {
+            var p1 = ItemPositions.TryGetValue(firstId, out var pos1);
+            var p2 = ItemPositions.TryGetValue(secondId, out var pos2);
+            var u1 = UnrankedItemIds.IndexOf(firstId);
+            var u2 = UnrankedItemIds.IndexOf(secondId);
+
+            if (p1 && p2) { ItemPositions[firstId] = pos2!; ItemPositions[secondId] = pos1!; }
+            else if (p1 && u2 >= 0) { ItemPositions.Remove(firstId); ItemPositions[secondId] = pos1!; UnrankedItemIds[u2] = firstId; }
+            else if (u1 >= 0 && p2) { ItemPositions.Remove(secondId); ItemPositions[firstId] = pos2!; UnrankedItemIds[u1] = secondId; }
+            else if (u1 >= 0 && u2 >= 0) { (UnrankedItemIds[u1], UnrankedItemIds[u2]) = (secondId, firstId); }
+            else return false;
+
+            Touch();
+            return true;
+        }
+
+        if (Layout == TierListLayout.Bracket)
+        {
+            var slot1 = ResolveBracketSlot(firstId, firstBracketSlot);
+            var slot2 = ResolveBracketSlot(secondId, secondBracketSlot);
+            var u1 = UnrankedItemIds.IndexOf(firstId);
+            var u2 = UnrankedItemIds.IndexOf(secondId);
+
+            if (slot1 is not null && slot2 is not null)
+            {
+                if (string.Equals(slot1, slot2, StringComparison.Ordinal)) return false;
+                BracketSlots[slot1] = secondId;
+                BracketSlots[slot2] = firstId;
+            }
+            else if (slot1 is not null && u2 >= 0)
+            {
+                BracketSlots[slot1] = secondId;
+                if (!BracketSlots.Values.Contains(firstId)) UnrankedItemIds[u2] = firstId;
+                else UnrankedItemIds.RemoveAt(u2);
+            }
+            else if (u1 >= 0 && slot2 is not null)
+            {
+                BracketSlots[slot2] = firstId;
+                if (!BracketSlots.Values.Contains(secondId)) UnrankedItemIds[u1] = secondId;
+                else UnrankedItemIds.RemoveAt(u1);
+            }
+            else if (u1 >= 0 && u2 >= 0)
+            {
+                (UnrankedItemIds[u1], UnrankedItemIds[u2]) = (secondId, firstId);
+            }
+            else return false;
+
+            Touch();
+            return true;
+        }
+
+        var (list1, idx1) = FindItemSlot(firstId);
+        var (list2, idx2) = FindItemSlot(secondId);
+        if (list1 is null || list2 is null) return false;
+        (list1[idx1], list2[idx2]) = (secondId, firstId);
+        Touch();
+        return true;
+
+        string? ResolveBracketSlot(Guid itemId, string? preferred)
+        {
+            if (!string.IsNullOrWhiteSpace(preferred) && BracketSlots.TryGetValue(preferred, out var occ) && occ == itemId)
+                return preferred;
+            return BracketSlots
+                .Where(kv => kv.Value == itemId && TryParseBracketSlotKey(kv.Key, out _, out _))
+                .OrderBy(kv => { TryParseBracketSlotKey(kv.Key, out var r, out var s); return (r, s); })
+                .Select(kv => kv.Key)
+                .FirstOrDefault();
+        }
+
+        (List<Guid>? List, int Index) FindItemSlot(Guid itemId)
+        {
+            foreach (var t in Tiers)
+            {
+                var i = t.ItemIds.IndexOf(itemId);
+                if (i >= 0) return (t.ItemIds, i);
+            }
+            var u = UnrankedItemIds.IndexOf(itemId);
+            return u >= 0 ? (UnrankedItemIds, u) : (null, -1);
+        }
+    }
+
     public bool SetItemPosition(Guid itemId, double x, double y)
     {
         if (!Items.ContainsKey(itemId)) return false;

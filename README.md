@@ -8,7 +8,7 @@ A Windows desktop application for creating, organizing, saving, and sharing tier
 
 ## Features
 
-- **Minimalist WinUI 3 UI** — Native Windows 11 styling with Mica backdrop, custom app icon, light/dark/system themes, and 50-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+- WinUI 3 UI** — Native Windows 11 styling with Mica backdrop, custom app icon, light/dark/system themes, and 50-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
 - **8 Layouts** — *Classic*, *Pyramid*, *Grid*, *Ranked List*, *Alignment Chart*, *Bracket* (4/8/16), *Spectrum*, and *Quadrant Chart*, with live layout switching.
 - **Library & Batch Actions** — Card grids for **All Lists** and **Templates** with 76×76 custom icons, search, 5 sort modes, and **Select** mode for batch duplicate, delete, and export.
 - **Local Asset Store** — Attach images or any file via picker or drag-and-drop; stored with SHA-256 deduplication and optional custom cover thumbnails.

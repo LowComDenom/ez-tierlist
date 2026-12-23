@@ -37,4 +37,21 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
   </ItemGroup>
+
+  <!-- Unpackaged WinUI 3 dotnet publish does not include compiled .xbf or app .pri files automatically -->
+  <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <_WinUIXbf Include="$(OutDir)**\*.xbf" Exclude="$(OutDir)publish\**\*.xbf;$(PublishDir)**\*.xbf" />
+      <_WinUIPri Include="$(OutDir)$(TargetName).pri" Condition="Exists('$(OutDir)$(TargetName).pri')" />
+      <_WinUIPri Include="$(OutDir)resources.pri" Condition="Exists('$(OutDir)resources.pri')" />
+      <ResolvedFileToPublish Include="@(_WinUIXbf)">
+        <RelativePath>%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+      <ResolvedFileToPublish Include="@(_WinUIPri)">
+        <RelativePath>%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
         if (_services.IsFocusMode) _services.SetFocusMode(false);
         if (a.IsSettingsSelected) ContentFrame.Navigate(typeof(SettingsPage));
         else if ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string == "templates") ContentFrame.Navigate(typeof(TemplatesPage));
+        else if ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string == "faq") ContentFrame.Navigate(typeof(FaqPage));
         else ContentFrame.Navigate(typeof(ListsWorkspacePage));
     }
 

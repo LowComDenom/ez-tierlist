@@ -1,0 +1,40 @@
+<Page
+    x:Class="EzTierList.App.Views.FaqPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="Transparent">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <Grid Padding="24,18,24,32">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="820" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="16">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="F.A.Q." FontSize="24" FontWeight="SemiBold" />
+                    <TextBlock Text="Answers to common questions, feature guides, and controls." FontSize="13" Opacity="0.68" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="SearchBox" PlaceholderText="Search questions, layouts, or controls..." TextChanged="OnSearchChanged" />
+                    <Button x:Name="ClearSearchButton" Grid.Column="1" Content="Clear" Visibility="Collapsed" Click="OnClearSearch" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="ExpandAllButton" Content="Expand All" Click="OnExpandAll" />
+                        <Button x:Name="CollapseAllButton" Content="Collapse All" Click="OnCollapseAll" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel x:Name="EmptySearchPanel" Spacing="10" Padding="0,28,0,0" HorizontalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock Text="No F.A.Q. entries match your search." FontSize="14" Opacity="0.68" HorizontalAlignment="Center" />
+                    <Button Content="Clear search" HorizontalAlignment="Center" Click="OnClearSearch" />
+                </StackPanel>
+
+                <StackPanel x:Name="ContentHost" Spacing="18" />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

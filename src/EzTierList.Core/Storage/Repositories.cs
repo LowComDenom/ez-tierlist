@@ -152,33 +152,33 @@ public sealed class TemplateRepository
     public static IReadOnlyList<TierTemplate> CreateSeedTemplates()
     {
         static TierDefinition[] Defs(params (string N, string C)[] d) => d.Select(x => new TierDefinition { Name = x.N, Color = x.C }).ToArray();
-        static TierTemplate Seed(int n, string name, string desc, TierListLayout layout, LayoutOptions? opts, params TierDefinition[] tiers) => new()
+        static TierTemplate Seed(int n, string name, string desc, string category, TierListLayout layout, LayoutOptions? opts, params TierDefinition[] tiers) => new()
         {
-            Id = new Guid($"10000000-0000-0000-0000-{n:D12}"), Name = name, Description = desc,
+            Id = new Guid($"10000000-0000-0000-0000-{n:D12}"), Name = name, Description = desc, Category = category,
             Layout = layout, LayoutOptions = opts ?? new(), Tiers = [.. tiers]
         };
 
         var sf = Defs(("S", "#E06C75"), ("A", "#E59A6B"), ("B", "#E5C07B"), ("C", "#98C379"), ("D", "#61AFEF"), ("F", "#8A8F98"));
         return
         [
-            Seed(1, "Classic S–F", "Balanced six-tier ranking layout with muted colors.", TierListLayout.Classic, null, sf),
-            Seed(2, "Compact S–D", "Streamlined five-tier layout without an F row.", TierListLayout.Classic, null, sf[..5]),
-            Seed(3, "Priority Matrix", "Decision-focused ranking for tasks, features, or backlog items.", TierListLayout.Classic, null,
+            Seed(1, "Classic S–F", "Balanced six-tier ranking layout with muted colors.", "General", TierListLayout.Classic, null, sf),
+            Seed(2, "Compact S–D", "Streamlined five-tier layout without an F row.", "General", TierListLayout.Classic, null, sf[..5]),
+            Seed(3, "Priority Matrix", "Decision-focused ranking for tasks, features, or backlog items.", "Productivity", TierListLayout.Classic, null,
                 Defs(("Must", "#D96B70"), ("Should", "#DF9B5F"), ("Could", "#6FA8DC"), ("Skip", "#8E939C"))),
-            Seed(4, "5-Star Scale", "Simple numeric rating from 5 down to 1.", TierListLayout.Classic, null,
+            Seed(4, "5-Star Scale", "Simple numeric rating from 5 down to 1.", "General", TierListLayout.Classic, null,
                 Defs(("5 ★", "#E5C07B"), ("4 ★", "#A3BE8C"), ("3 ★", "#81A1C1"), ("2 ★", "#B48EAD"), ("1 ★", "#8A8F98"))),
-            Seed(5, "Pyramid Ranking", "Centered pyramid narrowing from broad base to exclusive apex.", TierListLayout.Pyramid, null,
+            Seed(5, "Pyramid Ranking", "Centered pyramid narrowing from broad base to exclusive apex.", "General", TierListLayout.Pyramid, null,
                 Defs(("Apex", "#E06C75"), ("Upper", "#E59A6B"), ("Mid", "#E5C07B"), ("Base", "#61AFEF"))),
-            Seed(6, "Category Grid", "Multi-column card layout for compact side-by-side grouping.", TierListLayout.Grid, new() { GridColumns = 3 }, sf),
-            Seed(7, "Top 5 Ranked List", "One item per rank with swap and bump placement.", TierListLayout.RankedList, null,
+            Seed(6, "Category Grid", "Multi-column card layout for compact side-by-side grouping.", "General", TierListLayout.Grid, new() { GridColumns = 3 }, sf),
+            Seed(7, "Top 5 Ranked List", "One item per rank with swap and bump placement.", "General", TierListLayout.RankedList, null,
                 Defs(("#1", "#E5C07B"), ("#2", "#B8C0CC"), ("#3", "#D89A6A"), ("#4", "#61AFEF"), ("#5", "#8A8F98"))),
-            Seed(8, "Alignment Chart (3×3)", "Classic Lawful–Chaotic × Good–Evil matrix.", TierListLayout.AlignmentChart, new(),
+            Seed(8, "Alignment Chart (3×3)", "Classic Lawful–Chaotic × Good–Evil matrix.", "General", TierListLayout.AlignmentChart, new(),
                 Defs(("Lawful Good", "#98C379"), ("Neutral Good", "#81A1C1"), ("Chaotic Good", "#B48EAD"),
                      ("Lawful Neutral", "#E5C07B"), ("True Neutral", "#8A8F98"), ("Chaotic Neutral", "#E59A6B"),
                      ("Lawful Evil", "#61AFEF"), ("Neutral Evil", "#D97A7E"), ("Chaotic Evil", "#E06C75"))),
-            Seed(9, "8-Team Bracket", "Single-elimination tournament from Quarterfinals to Champion.", TierListLayout.Bracket, new() { BracketSize = 8 }),
-            Seed(10, "Rating Spectrum", "Continuous horizontal scale between two opposing poles.", TierListLayout.Spectrum, new()),
-            Seed(11, "2×2 Quadrant Chart", "Continuous X/Y plane for Impact vs. Effort decisions.", TierListLayout.QuadrantChart, new())
+            Seed(9, "8-Team Bracket", "Single-elimination tournament from Quarterfinals to Champion.", "Tournament", TierListLayout.Bracket, new() { BracketSize = 8 }),
+            Seed(10, "Rating Spectrum", "Continuous horizontal scale between two opposing poles.", "General", TierListLayout.Spectrum, new()),
+            Seed(11, "2×2 Quadrant Chart", "Continuous X/Y plane for Impact vs. Effort decisions.", "Productivity", TierListLayout.QuadrantChart, new())
         ];
     }
 

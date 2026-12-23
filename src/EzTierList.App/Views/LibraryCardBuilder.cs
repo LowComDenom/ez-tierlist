@@ -55,7 +55,11 @@ public sealed class LibraryCardBuilder
         var stripScroll = new ScrollViewer { HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, IsHitTestVisible = !isSelectionMode, Content = strip };
         Grid.SetColumn(stripScroll, stripCol); top.Children.Add(stripScroll);
         var badge = new Border { Style = UiHelpers.Styled("EzSmallBadgeBorderStyle"), BorderThickness = new(1), Padding = new(7, 2, 7, 2), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = card.LayoutBadge, FontSize = 10, FontWeight = FontWeights.SemiBold, Opacity = 0.82 } };
-        Grid.SetColumn(badge, stripCol + 1); top.Children.Add(badge);
+        var badges = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        if (!string.IsNullOrWhiteSpace(card.Category))
+            badges.Children.Add(new Border { Style = UiHelpers.Styled("EzSmallBadgeBorderStyle"), BorderThickness = new(1), Padding = new(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = card.Category, FontSize = 10, Opacity = 0.78, MaxWidth = 88, TextTrimming = TextTrimming.CharacterEllipsis } });
+        badges.Children.Add(badge);
+        Grid.SetColumn(badges, stripCol + 1); top.Children.Add(badges);
         root.Children.Add(top);
 
         // Row 1: 76x76 icon + details

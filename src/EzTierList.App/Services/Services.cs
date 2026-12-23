@@ -93,12 +93,15 @@ public sealed class FilePickerService
     public async Task<StorageFile?> PickImageAsync() => await OpenPicker(PickerViewMode.Thumbnail, PickerLocationId.PicturesLibrary, ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".ico").PickSingleFileAsync();
     public async Task<StorageFile?> PickZipToOpenAsync() => await OpenPicker(PickerViewMode.List, PickerLocationId.Downloads, ".zip").PickSingleFileAsync();
 
-    public async Task<StorageFile?> PickZipToSaveAsync(string name)
+    public Task<StorageFile?> PickZipToSaveAsync(string name) => PickSaveAsync(name, "tier-list", "Tier List Bundle (ZIP)", ".zip");
+    public Task<StorageFile?> PickPngToSaveAsync(string name) => PickSaveAsync(name, "tier-list", "PNG Image", ".png");
+
+    private async Task<StorageFile?> PickSaveAsync(string name, string fallback, string label, string ext)
     {
         var inv = Path.GetInvalidFileNameChars();
         var safe = new string((name ?? "").Trim().Select(c => inv.Contains(c) ? '-' : c).ToArray());
-        var p = new FileSavePicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary, SuggestedFileName = string.IsNullOrWhiteSpace(safe) ? "tier-list" : safe };
-        p.FileTypeChoices.Add("Tier List Bundle (ZIP)", [".zip"]);
+        var p = new FileSavePicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary, SuggestedFileName = string.IsNullOrWhiteSpace(safe) ? fallback : safe };
+        p.FileTypeChoices.Add(label, [ext]);
         InitializeWithWindow.Initialize(p, Hwnd);
         return await p.PickSaveFileAsync();
     }
@@ -115,9 +118,13 @@ public sealed class FilePickerService
 public sealed class AssetVisualService(AssetStore store)
 {
     private readonly Dictionary<string, ImageSource> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, double> _ratios = new(StringComparer.OrdinalIgnoreCase);
     private AssetStore _store = store;
 
-    public void UpdateAssetStore(AssetStore store) { _store = store; _cache.Clear(); }
+    public void UpdateAssetStore(AssetStore store) { _store = store; _cache.Clear(); _ratios.Clear(); }
+
+    public double? GetNaturalAspectRatio(string? assetId) =>
+        !string.IsNullOrWhiteSpace(assetId) && _ratios.TryGetValue(assetId, out var r) ? r : null;
 
     public async Task<ImageSource?> GetThumbnailAsync(string? assetId)
     {
@@ -129,7 +136,7 @@ public sealed class AssetVisualService(AssetStore store)
             var bmp = new BitmapImage();
             if (rec.Kind == AssetKind.Image)
             {
-                bmp.DecodePixelWidth = 256;
+                bmp.DecodePixelWidth = 400;
                 using var ms = new MemoryStream(await File.ReadAllBytesAsync(path));
                 using var ras = ms.AsRandomAccessStream();
                 await bmp.SetSourceAsync(ras);
@@ -140,6 +147,7 @@ public sealed class AssetVisualService(AssetStore store)
                 if (thumb is null) return null;
                 await bmp.SetSourceAsync(thumb);
             }
+            if (bmp.PixelWidth > 0 && bmp.PixelHeight > 0) _ratios[assetId] = (double)bmp.PixelWidth / bmp.PixelHeight;
             return _cache[assetId] = bmp;
         }
         catch { return null; }
@@ -164,6 +172,15 @@ public sealed class AppServices
 
     public event EventHandler? ConfigChanged;
     public event EventHandler<(string Title, string Message, InfoBarSeverity Severity)>? NotificationRequested;
+    public bool IsFocusMode { get; private set; }
+    public event EventHandler<bool>? FocusModeChanged;
+
+    public void SetFocusMode(bool enabled)
+    {
+        if (IsFocusMode == enabled) return;
+        IsFocusMode = enabled;
+        FocusModeChanged?.Invoke(this, enabled);
+    }
 
     public async Task InitializeAsync() => await LoadAndBuildAsync();
 

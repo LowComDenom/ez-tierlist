@@ -5,6 +5,7 @@ public sealed class TierListSummary
     public Guid Id { get; init; }
     public string Title { get; init; } = "";
     public string Description { get; init; } = "";
+    public string Category { get; init; } = "";
     public string? IconAssetId { get; init; }
     public TierListLayout Layout { get; init; }
     public int TierCount { get; init; }
@@ -23,6 +24,7 @@ public sealed class TierListDocument
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Title { get; set; } = "Untitled Tier List";
     public string Description { get; set; } = "";
+    public string Category { get; set; } = "";
     public string? IconAssetId { get; set; }
     public Guid? TemplateId { get; set; }
     public TierListLayout Layout { get; set; }
@@ -37,14 +39,14 @@ public sealed class TierListDocument
 
     public TierListSummary ToSummary() => new()
     {
-        Id = Id, Title = Title, Description = Description, IconAssetId = IconAssetId, Layout = Layout,
+        Id = Id, Title = Title, Description = Description, Category = Category, IconAssetId = IconAssetId, Layout = Layout,
         TierCount = Tiers.Count, ItemCount = Items.Count, UpdatedAtUtc = UpdatedAtUtc,
         TiersPreview = Tiers.Select(t => new TierDefinition { Name = t.Name, Color = t.ColorHex }).ToList()
     };
 
     public TierListDocument DeepClone() => new()
     {
-        SchemaVersion = SchemaVersion, Id = Id, Title = Title, Description = Description, IconAssetId = IconAssetId,
+        SchemaVersion = SchemaVersion, Id = Id, Title = Title, Description = Description, Category = Category, IconAssetId = IconAssetId,
         TemplateId = TemplateId, Layout = Layout, LayoutOptions = (LayoutOptions ?? new()).Clone(),
         CreatedAtUtc = CreatedAtUtc, UpdatedAtUtc = UpdatedAtUtc,
         Tiers = Tiers.Select(t => t.Clone()).ToList(), UnrankedItemIds = [.. UnrankedItemIds],
@@ -292,6 +294,17 @@ public sealed class TierListDocument
         Tiers.RemoveAt(idx);
         Touch();
         return true;
+    }
+
+    public int DeleteTiers(IEnumerable<Guid> tierIds)
+    {
+        var idSet = tierIds.ToHashSet();
+        if (idSet.Count == 0) return 0;
+        foreach (var t in Tiers.Where(t => idSet.Contains(t.Id)))
+            foreach (var itemId in t.ItemIds) AddUnranked(itemId);
+        var removed = Tiers.RemoveAll(t => idSet.Contains(t.Id));
+        if (removed > 0) Touch();
+        return removed;
     }
 
     public bool ClearTier(Guid tierId)

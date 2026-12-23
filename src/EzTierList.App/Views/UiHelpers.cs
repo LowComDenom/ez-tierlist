@@ -6,9 +6,75 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Windows.Storage;
 
 namespace EzTierList.App.Views;
+
+public sealed class EzWrapPanel : Panel
+{
+    public double HorizontalSpacing { get; set; } = 6;
+    public double VerticalSpacing { get; set; } = 6;
+    public bool CenterLines { get; set; }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var maxW = double.IsInfinity(availableSize.Width) || double.IsNaN(availableSize.Width) ? double.MaxValue : availableSize.Width;
+        double x = 0, y = 0, lineH = 0, totalW = 0;
+        var inf = new Size(double.PositiveInfinity, double.PositiveInfinity);
+
+        foreach (var child in Children)
+        {
+            child.Measure(inf);
+            var sz = child.DesiredSize;
+            if (x > 0 && x + sz.Width > maxW)
+            {
+                totalW = Math.Max(totalW, x - HorizontalSpacing);
+                x = 0; y += lineH + VerticalSpacing; lineH = 0;
+            }
+            x += sz.Width + HorizontalSpacing;
+            lineH = Math.Max(lineH, sz.Height);
+        }
+        if (x > 0) totalW = Math.Max(totalW, x - HorizontalSpacing);
+        return new Size(Math.Min(totalW, maxW), y + lineH);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var maxW = finalSize.Width > 0 ? finalSize.Width : double.MaxValue;
+        var lines = new List<(List<UIElement> Items, double Width, double Height)>();
+        var cur = new List<UIElement>();
+        double x = 0, lineH = 0;
+
+        foreach (var child in Children)
+        {
+            var sz = child.DesiredSize;
+            if (cur.Count > 0 && x + sz.Width > maxW)
+            {
+                lines.Add((cur, x - HorizontalSpacing, lineH));
+                cur = []; x = 0; lineH = 0;
+            }
+            cur.Add(child);
+            x += sz.Width + HorizontalSpacing;
+            lineH = Math.Max(lineH, sz.Height);
+        }
+        if (cur.Count > 0) lines.Add((cur, x - HorizontalSpacing, lineH));
+
+        double y = 0;
+        foreach (var (items, lw, lh) in lines)
+        {
+            var ox = CenterLines ? Math.Max(0, (finalSize.Width - lw) / 2) : 0;
+            foreach (var child in items)
+            {
+                var sz = child.DesiredSize;
+                child.Arrange(new Rect(ox, y + (lh - sz.Height) / 2, sz.Width, sz.Height));
+                ox += sz.Width + HorizontalSpacing;
+            }
+            y += lh + VerticalSpacing;
+        }
+        return finalSize;
+    }
+}
 
 public static class UiHelpers
 {
@@ -59,41 +125,122 @@ public static class UiHelpers
         return mi;
     }
 
-    public static Border BuildTile(TierItemViewModel item, double size, bool showLabel, TierListEditorViewModel vm,
+    public static void AttachResizeGrip(Grid visualContainer, FrameworkElement hoverHost, FrameworkElement dragOwner, bool nativeDrag,
+        Border? widthTarget, RowDefinition? heightRow, double origW, double origH, Action<double> onCommit)
+    {
+        var grip = new Border
+        {
+            Width = 16, Height = 16, CornerRadius = new(4, 0, 5, 0),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Background = ColorHelperEx.ToBrush("#B818181B"), Opacity = 0,
+            Child = new FontIcon { Glyph = "\uE740", FontSize = 9, Foreground = ColorHelperEx.ToBrush("#FFFFFF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+        };
+        ToolTipService.SetToolTip(grip, "Drag to resize thumbnail");
+        visualContainer.Children.Add(grip);
+
+        var resizing = false;
+        var startPt = new Point();
+        var curH = origH;
+        var ratio = origW / Math.Max(1, origH);
+
+        hoverHost.PointerEntered += (_, _) => grip.Opacity = 0.85;
+        hoverHost.PointerExited += (_, _) => { if (!resizing) grip.Opacity = 0; };
+        grip.PointerEntered += (_, _) => { if (nativeDrag) dragOwner.CanDrag = false; grip.Opacity = 1; };
+        grip.PointerExited += (_, _) => { if (!resizing && nativeDrag) dragOwner.CanDrag = true; };
+        grip.PointerPressed += (_, a) =>
+        {
+            if (!a.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            resizing = true;
+            curH = origH;
+            startPt = a.GetCurrentPoint(dragOwner.XamlRoot?.Content).Position;
+            dragOwner.CanDrag = false;
+            grip.CapturePointer(a.Pointer);
+            a.Handled = true;
+        };
+        grip.PointerMoved += (_, a) =>
+        {
+            if (!resizing) return;
+            var pt = a.GetCurrentPoint(dragOwner.XamlRoot?.Content).Position;
+            var dx = pt.X - startPt.X;
+            var dy = pt.Y - startPt.Y;
+            var delta = Math.Abs(dy) >= Math.Abs(dx) ? dy : dx / Math.Max(0.45, ratio);
+            curH = Math.Clamp(Math.Round(origH + delta), 48, 320);
+            var curW = Math.Round(curH * ratio);
+            visualContainer.Width = curW; visualContainer.Height = curH;
+            if (widthTarget is not null) widthTarget.Width = curW;
+            if (heightRow is not null) heightRow.Height = new GridLength(curH);
+            a.Handled = true;
+        };
+        void End(object s, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs a)
+        {
+            if (!resizing) return;
+            resizing = false; grip.Opacity = 0; grip.ReleasePointerCaptures();
+            if (nativeDrag) dragOwner.CanDrag = true;
+            a.Handled = true;
+            if (Math.Abs(curH - origH) >= 2) onCommit(curH);
+        }
+        grip.PointerReleased += End;
+        grip.PointerCaptureLost += End;
+    }
+
+    public static Border BuildTile(TierItemViewModel item, double tileW, double tileH, bool showLabel, TierListEditorViewModel vm,
         Action<TierItemViewModel> onEdit, bool nativeDrag = true, string? extraText = null, Action<TierItemViewModel>? extraAction = null)
     {
-        var border = new Border { Width = size, Style = Styled("EzTileBorderStyle") };
+        var isTextOnly = item.Thumbnail is null && !item.HasAttachedFile;
+        Border border;
+
+        if (isTextOnly && !item.HasNotes)
+        {
+            // No attachment, no cover, no notes: render only the label as a clean pill
+            border = new Border { Style = Styled("EzTileBorderStyle"), MinWidth = 48, MaxWidth = Math.Max(tileW, 180), VerticalAlignment = VerticalAlignment.Center };
+            var pill = new Grid { MinHeight = 36 };
+            pill.Children.Add(new Border { CornerRadius = new(5), Background = ColorHelperEx.ToBrush(item.AccentColorHex), Opacity = 0.22 });
+            if (item.HasLabel)
+                pill.Children.Add(new TextBlock { Text = item.DisplayLabel, FontSize = 13, FontWeight = FontWeights.Medium, Padding = new(12, 8, 12, 8), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            border.Child = pill;
+        }
+        else
+        {
+            border = new Border { Width = tileW, Style = Styled("EzTileBorderStyle") };
+            var grid = new Grid();
+            var visualRow = new RowDefinition { Height = new(tileH) };
+            grid.RowDefinitions.Add(visualRow);
+            grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+
+            var visual = new Grid { Width = tileW, Height = tileH };
+            if (item.Thumbnail is null)
+            {
+                visual.Children.Add(new Border { CornerRadius = new(5), Background = ColorHelperEx.ToBrush(item.AccentColorHex), Opacity = 0.24 });
+                if (item.HasAttachedFile)
+                    visual.Children.Add(new FontIcon { Glyph = "\uE8A5", FontSize = Math.Max(16, Math.Min(tileW, tileH) * 0.28), Opacity = 0.85, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+                else
+                    visual.Children.Add(new TextBlock { Text = item.Notes, FontSize = Math.Min(tileW, tileH) < 84 ? 11 : 13, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(8, 6, 8, 6), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            }
+            else visual.Children.Add(new Image { Source = item.Thumbnail, Stretch = Stretch.UniformToFill });
+
+            if (!string.IsNullOrWhiteSpace(item.ExtensionBadge))
+                visual.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(3), Padding = new(4, 1, 4, 1), CornerRadius = new(4), Background = ColorHelperEx.ToBrush("#CC18181B"), Child = new TextBlock { Text = item.ExtensionBadge, FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = ColorHelperEx.ToBrush("#FFFFFF") } });
+
+            grid.Children.Add(visual);
+            if (showLabel && item.HasLabel)
+            {
+                var lbl = new TextBlock { Text = item.DisplayLabel, FontSize = 11, Padding = new(4, 2, 4, 3), TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, HorizontalAlignment = HorizontalAlignment.Center };
+                Grid.SetRow(lbl, 1); grid.Children.Add(lbl);
+            }
+            border.Child = grid;
+            if (!vm.IsTierSelectionMode)
+                AttachResizeGrip(visual, border, border, nativeDrag, border, visualRow, tileW, tileH, h => _ = vm.SetItemCustomSizeAsync(item.Id, h));
+        }
+
         ToolTipService.SetToolTip(border, item.TooltipText);
-        var grid = new Grid();
-        grid.RowDefinitions.Add(new() { Height = new(size) });
-        grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-
-        var visual = new Grid { Width = size, Height = size };
-        if (item.Thumbnail is null)
-        {
-            visual.Children.Add(new Border { CornerRadius = new(5), Background = ColorHelperEx.ToBrush(item.AccentColorHex), Opacity = 0.24 });
-            visual.Children.Add(item.HasAttachedFile
-                ? new FontIcon { Glyph = "\uE8A5", FontSize = Math.Max(16, size * 0.28), Opacity = 0.85, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-                : new TextBlock { Text = item.DisplayLabel, FontSize = size < 72 ? 10 : 12, FontWeight = FontWeights.Medium, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(4, 2, 4, 2), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-        }
-        else visual.Children.Add(new Image { Source = item.Thumbnail, Stretch = Stretch.UniformToFill });
-
-        if (!string.IsNullOrWhiteSpace(item.ExtensionBadge))
-            visual.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(3), Padding = new(4, 1, 4, 1), CornerRadius = new(4), Background = ColorHelperEx.ToBrush("#CC18181B"), Child = new TextBlock { Text = item.ExtensionBadge, FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = ColorHelperEx.ToBrush("#FFFFFF") } });
-
-        grid.Children.Add(visual);
-        if (showLabel)
-        {
-            var lbl = new TextBlock { Text = item.DisplayLabel, FontSize = 11, Padding = new(4, 2, 4, 3), TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, HorizontalAlignment = HorizontalAlignment.Center };
-            Grid.SetRow(lbl, 1); grid.Children.Add(lbl);
-        }
-        border.Child = grid;
         if (nativeDrag) StartDrag(border, item);
         border.DoubleTapped += (_, e) => { e.Handled = true; if (item.HasAttachedFile) vm.OpenItemFile(item); else onEdit(item); };
 
         var menu = new MenuFlyout(); App.Services.ApplyTheme(menu);
         if (extraText is not null && extraAction is not null) { menu.Items.Add(MenuItem(extraText, "\uE72A", () => extraAction(item))); menu.Items.Add(new MenuFlyoutSeparator()); }
         menu.Items.Add(MenuItem("Edit item...", "\uE70F", () => onEdit(item)));
+        if (item.Model.CustomSize.HasValue)
+            menu.Items.Add(MenuItem("Reset thumbnail size", "\uE777", () => _ = vm.SetItemCustomSizeAsync(item.Id, null)));
         menu.Items.Add(MenuItem("Open file", "\uE8E5", () => vm.OpenItemFile(item), item.HasAttachedFile));
         menu.Items.Add(MenuItem("Show in Explorer", "\uE838", () => vm.RevealItemFile(item), item.HasAttachedFile));
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -103,18 +250,11 @@ public static class UiHelpers
         return border;
     }
 
-    public static GridView BuildWrappingGrid(IEnumerable<UIElement> tiles)
+    public static EzWrapPanel BuildWrappingGrid(IEnumerable<UIElement> tiles, bool centerLines = false)
     {
-        var gv = new GridView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = false, ItemsSource = tiles.ToList() };
-        ScrollViewer.SetVerticalScrollMode(gv, ScrollMode.Disabled);
-        ScrollViewer.SetVerticalScrollBarVisibility(gv, ScrollBarVisibility.Disabled);
-        var st = new Style(typeof(GridViewItem));
-        st.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0, 0, 6, 6)));
-        st.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
-        st.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, 0.0));
-        st.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 0.0));
-        gv.ItemContainerStyle = st;
-        return gv;
+        var panel = new EzWrapPanel { CenterLines = centerLines };
+        foreach (var t in tiles) panel.Children.Add(t);
+        return panel;
     }
 
     public static void ShowTierEditFlyout(FrameworkElement anchor, TierListEditorViewModel vm, TierRowViewModel tier, bool allowReorder = true)
@@ -145,9 +285,59 @@ public static class UiHelpers
         flyout.ShowAt(anchor);
     }
 
-    public static StackPanel BuildLayoutOptionsEditor(TierListLayout layout, LayoutOptions opts, bool liveApply, Action<Action<LayoutOptions>>? apply = null, Action? close = null)
+    public static StackPanel BuildLayoutOptionsEditor(TierListLayout layout, LayoutOptions opts, bool liveApply, Action<Action<LayoutOptions>>? apply = null, Action? close = null, double defaultTileSize = 124)
     {
         var panel = new StackPanel { Spacing = 8 };
+
+        // Per-list Thumbnail Size slider
+        var sizeLbl = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Text = opts.ItemSize.HasValue ? $"Thumbnail size: {opts.ItemSize.Value} px" : $"Thumbnail size: Default ({defaultTileSize:0} px)" };
+        var resetBtn = new Button { Content = "Reset", Padding = new(8, 2, 8, 2), FontSize = 11, IsEnabled = opts.ItemSize.HasValue, HorizontalAlignment = HorizontalAlignment.Right };
+        var slider = new Slider { Minimum = 56, Maximum = 260, StepFrequency = 4, Value = opts.ItemSize ?? defaultTileSize };
+        var suppressing = false;
+        CancellationTokenSource? debounceCts = null;
+        slider.ValueChanged += (_, a) =>
+        {
+            if (suppressing) return;
+            var px = (int)Math.Round(a.NewValue);
+            sizeLbl.Text = $"Thumbnail size: {px} px";
+            resetBtn.IsEnabled = true;
+            if (!liveApply) { opts.ItemSize = px; return; }
+            debounceCts?.Cancel();
+            var cts = debounceCts = new CancellationTokenSource();
+            _ = Task.Run(async () =>
+            {
+                try { await Task.Delay(160, cts.Token); panel.DispatcherQueue?.TryEnqueue(() => apply?.Invoke(o => o.ItemSize = px)); }
+                catch (OperationCanceledException) { }
+            }, cts.Token);
+        };
+        resetBtn.Click += (_, _) =>
+        {
+            debounceCts?.Cancel();
+            suppressing = true;
+            slider.Value = defaultTileSize;
+            sizeLbl.Text = $"Thumbnail size: Default ({defaultTileSize:0} px)";
+            resetBtn.IsEnabled = false;
+            suppressing = false;
+            if (liveApply) apply?.Invoke(o => o.ItemSize = null); else opts.ItemSize = null;
+        };
+        panel.Children.Add(new Grid { Children = { sizeLbl, resetBtn } });
+        panel.Children.Add(slider);
+
+        var itemAr = new ComboBox { Header = "Item thumbnail aspect ratio", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var p in LayoutMetadata.ItemAspectRatios) itemAr.Items.Add(new ComboBoxItem { Content = LayoutMetadata.GetAspectRatioLabel(p), Tag = p });
+        itemAr.SelectedIndex = Math.Max(0, LayoutMetadata.ItemAspectRatios.ToList().IndexOf(opts.ItemAspectRatio));
+        itemAr.SelectionChanged += (_, _) => { if (itemAr.SelectedItem is ComboBoxItem { Tag: AspectRatioPreset ap }) { if (liveApply) apply?.Invoke(o => o.ItemAspectRatio = ap); else opts.ItemAspectRatio = ap; } };
+        panel.Children.Add(itemAr);
+
+        if (LayoutMetadata.UsesTierRows(layout) || layout == TierListLayout.AlignmentChart)
+        {
+            var tierAr = new ComboBox { Header = "Tier aspect ratio", HorizontalAlignment = HorizontalAlignment.Stretch };
+            foreach (var p in LayoutMetadata.TierAspectRatios) tierAr.Items.Add(new ComboBoxItem { Content = LayoutMetadata.GetTierAspectRatioLabel(p), Tag = p });
+            tierAr.SelectedIndex = Math.Max(0, LayoutMetadata.TierAspectRatios.ToList().IndexOf(opts.TierAspectRatio));
+            tierAr.SelectionChanged += (_, _) => { if (tierAr.SelectedItem is ComboBoxItem { Tag: TierAspectRatioPreset tp }) { if (liveApply) apply?.Invoke(o => o.TierAspectRatio = tp); else opts.TierAspectRatio = tp; } };
+            panel.Children.Add(tierAr);
+        }
+
         switch (layout)
         {
             case TierListLayout.Grid:

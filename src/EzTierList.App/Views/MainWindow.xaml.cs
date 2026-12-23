@@ -15,6 +15,7 @@ public sealed partial class MainWindow : Window
     private readonly AppServices _services;
     private readonly AppWindow _appWindow;
     private bool _init = true;
+    private bool _paneWasOpen = true;
 
     public MainWindow(AppServices services)
     {
@@ -29,6 +30,11 @@ public sealed partial class MainWindow : Window
         ApplyTheme();
         NavView.IsPaneOpen = _services.Config.Window.SidebarExpanded;
         _services.ConfigChanged += (_, _) => DispatcherQueue.TryEnqueue(ApplyTheme);
+        _services.FocusModeChanged += (_, enabled) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (enabled) { _paneWasOpen = NavView.IsPaneOpen; NavView.IsPaneVisible = false; }
+            else { NavView.IsPaneVisible = true; NavView.IsPaneOpen = _paneWasOpen; }
+        });
         _services.NotificationRequested += (_, n) => DispatcherQueue.TryEnqueue(() => { StatusInfoBar.Title = n.Title; StatusInfoBar.Message = n.Message; StatusInfoBar.Severity = n.Severity; StatusInfoBar.IsOpen = true; });
         Closed += (_, _) => { var sz = _appWindow.Size; if (sz.Width >= 800 && sz.Height >= 560) { _services.Config.Window.Width = sz.Width; _services.Config.Window.Height = sz.Height; } _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen; _services.SaveConfig(); };
     }
@@ -41,10 +47,11 @@ public sealed partial class MainWindow : Window
         if (ContentFrame.Content is ListsWorkspacePage p) _ = p.OpenListAsync(id); else ContentFrame.Navigate(typeof(ListsWorkspacePage), id);
     }
 
-    public async Task OpenTemplateAsNewListAsync(TierTemplate t, string title, string? desc = null)
+    public async Task OpenTemplateAsNewListAsync(TierTemplate t, string title, string? desc = null, string? category = null)
     {
         var doc = t.CreateTierList(title);
         if (!string.IsNullOrWhiteSpace(desc)) doc.Description = desc.Trim();
+        if (!string.IsNullOrWhiteSpace(category)) doc.Category = category.Trim();
         await _services.TierListRepository.SaveAsync(doc);
         OpenListInWorkspace(doc.Id);
     }
@@ -62,6 +69,7 @@ public sealed partial class MainWindow : Window
     private void OnNav(NavigationView s, NavigationViewSelectionChangedEventArgs a)
     {
         if (_init) return;
+        if (_services.IsFocusMode) _services.SetFocusMode(false);
         if (a.IsSettingsSelected) ContentFrame.Navigate(typeof(SettingsPage));
         else if ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string == "templates") ContentFrame.Navigate(typeof(TemplatesPage));
         else ContentFrame.Navigate(typeof(ListsWorkspacePage));

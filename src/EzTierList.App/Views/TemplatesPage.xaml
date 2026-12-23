@@ -23,7 +23,8 @@
         <StackPanel Grid.Row="1" Spacing="8">
             <Grid>
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBox Width="280" PlaceholderText="Search templates, layouts, or tiers..." Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBox Width="280" PlaceholderText="Search templates, categories, layouts, or tiers..." Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ComboBox Width="164" ItemsSource="{x:Bind ViewModel.Categories, Mode=OneWay}" SelectedItem="{x:Bind ViewModel.SelectedCategory, Mode=TwoWay}" />
                     <Button Content="Clear" Visibility="{x:Bind ViewModel.HasSearchFilter, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnClearSearch" />
                     <ComboBox Width="176" SelectedIndex="{x:Bind ViewModel.SelectedSortIndex, Mode=TwoWay}">
                         <ComboBoxItem Content="Recently updated" /><ComboBoxItem Content="Name (A–Z)" /><ComboBoxItem Content="Name (Z–A)" />

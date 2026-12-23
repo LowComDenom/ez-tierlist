@@ -8,6 +8,7 @@ public sealed class TierTemplate
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "Untitled Template";
     public string Description { get; set; } = "";
+    public string Category { get; set; } = "";
     public string? IconAssetId { get; set; }
     public TierListLayout Layout { get; set; }
     public LayoutOptions LayoutOptions { get; set; } = new();
@@ -24,7 +25,7 @@ public sealed class TierTemplate
         var now = DateTimeOffset.UtcNow;
         return new()
         {
-            SchemaVersion = SchemaVersion, Id = newId ? Guid.NewGuid() : Id, Name = Name, Description = Description,
+            SchemaVersion = SchemaVersion, Id = newId ? Guid.NewGuid() : Id, Name = Name, Description = Description, Category = Category,
             IconAssetId = IconAssetId, Layout = Layout, LayoutOptions = (LayoutOptions ?? new()).Clone(),
             CreatedAtUtc = newId ? now : CreatedAtUtc, UpdatedAtUtc = newId ? now : UpdatedAtUtc,
             DefaultTileSize = DefaultTileSize, Tiers = Tiers.Select(t => t.Clone()).ToList(),
@@ -40,7 +41,7 @@ public sealed class TierTemplate
         var doc = new TierListDocument
         {
             Title = string.IsNullOrWhiteSpace(title) ? Name : title.Trim(),
-            Description = Description, IconAssetId = IconAssetId, TemplateId = Id,
+            Description = Description, Category = Category, IconAssetId = IconAssetId, TemplateId = Id,
             Layout = Layout, LayoutOptions = opts, CreatedAtUtc = now, UpdatedAtUtc = now,
             Tiers = Tiers.Select(d => new TierRow { Name = d.Name, ColorHex = d.Color }).ToList()
         };
@@ -56,7 +57,7 @@ public sealed class TierTemplate
         var tpl = new TierTemplate
         {
             Name = string.IsNullOrWhiteSpace(name) ? source.Title : name.Trim(),
-            Description = description?.Trim() ?? "", IconAssetId = source.IconAssetId,
+            Description = description?.Trim() ?? "", Category = source.Category, IconAssetId = source.IconAssetId,
             Layout = source.Layout, LayoutOptions = (source.LayoutOptions ?? new()).Clone(),
             CreatedAtUtc = now, UpdatedAtUtc = now,
             Tiers = source.Tiers.Select(t => new TierDefinition { Name = t.Name, Color = t.ColorHex }).ToList()

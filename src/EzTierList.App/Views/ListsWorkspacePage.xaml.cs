@@ -17,6 +17,15 @@ public sealed partial class ListsWorkspacePage : Page
         InitializeComponent();
         CardsHost.Children.Add(_cardsGrid);
         ViewModel.CardsChanged += (_, _) => RenderCards();
+        Loaded += (_, _) => { App.Services.FocusModeChanged += OnFocusChanged; ApplyFocus(App.Services.IsFocusMode); };
+        Unloaded += (_, _) => App.Services.FocusModeChanged -= OnFocusChanged;
+    }
+
+    private void OnFocusChanged(object? s, bool enabled) => ApplyFocus(enabled);
+    private void ApplyFocus(bool enabled)
+    {
+        WorkspaceHeader.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        WorkspaceGrid.Padding = enabled ? new Thickness(8, 4, 8, 8) : new Thickness(20, 12, 20, 16);
     }
 
     private void RenderCards()
@@ -42,7 +51,7 @@ public sealed partial class ListsWorkspacePage : Page
     }
 
     public Task OpenListAsync(Guid id) => RunSafe(async () => { await ViewModel.LoadLibraryAsync(id); ViewModel.IsGridView = false; });
-    private async void OnShowAll(object s, RoutedEventArgs e) { await ViewModel.Editor.SaveNowAsync(); await RunSafe(() => ViewModel.LoadLibraryAsync(preserveSelection: true)); ViewModel.IsGridView = true; }
+    private async void OnShowAll(object s, RoutedEventArgs e) { App.Services.SetFocusMode(false); await ViewModel.Editor.SaveNowAsync(); await RunSafe(() => ViewModel.LoadLibraryAsync(preserveSelection: true)); ViewModel.IsGridView = true; }
     private void OnBackToEditor(object s, RoutedEventArgs e) => ViewModel.IsGridView = false;
     private void OnClearSearch(object s, RoutedEventArgs e) => ViewModel.ClearSearch();
     private void OnEnterSelect(object s, RoutedEventArgs e) => ViewModel.IsSelectionMode = true;
@@ -63,11 +72,11 @@ public sealed partial class ListsWorkspacePage : Page
     private async void OnNew(object s, RoutedEventArgs e)
     {
         if (await Dialogs.ShowNewListAsync(XamlRoot, await App.Services.TemplateRepository.ListAsync()) is not { } r) return;
-        await RunSafe(() => r.Template is not null ? ViewModel.CreateFromTemplateAsync(r.Template, r.Title, r.Description) : ViewModel.CreateBlankListAsync(r.Title, r.Description, r.BlankLayout));
+        await RunSafe(() => r.Template is not null ? ViewModel.CreateFromTemplateAsync(r.Template, r.Title, r.Description, r.Category) : ViewModel.CreateBlankListAsync(r.Title, r.Description, r.BlankLayout, r.Category));
     }
 
     private async void OnImport(object s, RoutedEventArgs e) { if (await App.Services.FilePicker.PickZipToOpenAsync() is { } f) await RunSafe(() => ViewModel.ImportBundleAsync(f.Path)); }
-    private async void OnSaveAsTemplate(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await Dialogs.ShowSaveAsTemplateAsync(XamlRoot, d.Title, d.Description, d.Items.Count) is { } r) await ViewModel.SaveAsTemplateAsync(r.Name, r.Description, r.IncludeItems); }
+    private async void OnSaveAsTemplate(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await Dialogs.ShowSaveAsTemplateAsync(XamlRoot, d.Title, d.Description, d.Category, d.Items.Count) is { } r) await ViewModel.SaveAsTemplateAsync(r.Name, r.Description, r.IncludeItems, r.Category); }
     private async void OnExportCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await App.Services.FilePicker.PickZipToSaveAsync(d.Title) is { } f) await ViewModel.ExportByIdAsync(d.Id, f.Path); }
     private async void OnDuplicateCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d) await RunSafe(() => ViewModel.DuplicateByIdAsync(d.Id)); }
     private async void OnDeleteCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete tier list?", $"Remove \"{d.Title}\"?")) await RunSafe(() => ViewModel.DeleteByIdAsync(d.Id)); }

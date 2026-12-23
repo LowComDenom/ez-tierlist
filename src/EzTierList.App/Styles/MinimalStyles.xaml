@@ -59,4 +59,13 @@
         <Setter Property="Padding" Value="6,3" />
         <Setter Property="Opacity" Value="0.78" />
     </Style>
+    <Style x:Key="EzInlineCategoryBoxStyle" TargetType="TextBox" BasedOn="{StaticResource EzInlineDescriptionBoxStyle}">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="6,2" />
+        <Setter Property="Opacity" Value="0.72" />
+    </Style>
+    <Style x:Key="EzExportSurfaceBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
 </ResourceDictionary>

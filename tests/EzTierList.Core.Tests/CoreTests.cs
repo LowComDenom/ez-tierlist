@@ -324,4 +324,72 @@ public sealed class CoreTests : IDisposable
             Assert.All(ex.Templates, t => { Assert.NotNull(t.IconAssetId); Assert.NotEmpty(t.StarterItems); });
         }
     }
+
+    [Fact]
+    public async Task MultiTierDelete_AspectRatios_AndCategories_WorkAndRoundTrip()
+    {
+        // Multi-tier delete moves items from all deleted tiers to unranked
+        var doc = new TierListDocument { Title = "Batch Tiers", Category = "Anime", Tiers = [new() { Name = "S" }, new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }] };
+        var (i1, i2, i3) = (new TierItem { Label = "" }, new TierItem { Label = "Keep" }, new TierItem { Label = "" });
+        doc.AddItem(i1, doc.Tiers[0].Id); doc.AddItem(i2, doc.Tiers[1].Id); doc.AddItem(i3, doc.Tiers[2].Id);
+        Assert.Equal(2, doc.DeleteTiers([doc.Tiers[0].Id, doc.Tiers[2].Id]));
+        Assert.Equal(2, doc.Tiers.Count);
+        Assert.Contains(i1.Id, doc.UnrankedItemIds);
+        Assert.Contains(i3.Id, doc.UnrankedItemIds);
+        Assert.Contains(i2.Id, doc.Tiers[0].ItemIds);
+        Assert.Equal("Anime", doc.ToSummary().Category);
+        Assert.Equal("Anime", doc.DeepClone().Category);
+
+        // Aspect ratios normalize, clone, compute dimensions, and round-trip in bundles
+        var (sw, sh) = LayoutMetadata.GetTileSize(92, AspectRatioPreset.Square);
+        var (pw, ph) = LayoutMetadata.GetTileSize(92, AspectRatioPreset.Poster);
+        var (ww, wh) = LayoutMetadata.GetTileSize(92, AspectRatioPreset.Wide);
+        var (aw, ah) = LayoutMetadata.GetTileSize(92, AspectRatioPreset.Auto, 0.5);
+        var (cw, ch) = LayoutMetadata.GetTileSizeForHeight(100, AspectRatioPreset.Auto, 2.0, maxWidth: 160);
+        var (ew, eh) = LayoutMetadata.GetTileSize(92, AspectRatioPreset.Auto, 10.0);
+        Assert.Equal((92.0, 92.0), (sw, sh));
+        Assert.True(ph > pw);
+        Assert.True(ww > wh);
+        Assert.True(ah > aw);
+        Assert.Equal((160.0, 80.0), (cw, ch));
+        Assert.True(ew / eh <= 2.45);
+        var opts = new LayoutOptions { ItemAspectRatio = (AspectRatioPreset)99, TierAspectRatio = (TierAspectRatioPreset)99 };
+        opts.Normalize();
+        Assert.Equal((AspectRatioPreset.Auto, TierAspectRatioPreset.Auto), (opts.ItemAspectRatio, opts.TierAspectRatio));
+
+        doc.LayoutOptions = new() { ItemAspectRatio = AspectRatioPreset.Poster, TierAspectRatio = TierAspectRatioPreset.Portrait, ItemSize = 148 };
+        doc.Items.Values.First().CustomSize = 180;
+        var clampedOpts = new LayoutOptions { ItemSize = 500 }; clampedOpts.Normalize();
+        Assert.Equal(260, clampedOpts.ItemSize);
+        var tpl = TierTemplate.FromTierList(doc, "Anime Kit", "desc", false);
+        Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (tpl.Category, tpl.LayoutOptions.ItemAspectRatio, tpl.LayoutOptions.TierAspectRatio, tpl.LayoutOptions.ItemSize));
+        var fromTpl = tpl.CreateTierList("My Anime");
+        Assert.Equal("Anime", fromTpl.Category);
+
+        var store = new AssetStore(Sub("ar-cat"));
+        var zip = Path.Combine(_tmp, "ar-cat.zip");
+        await new BundleArchiveService(store).ExportTierListAsync(doc, zip);
+        var imp = (await new BundleArchiveService(store).ImportBundleAsync(zip)).TierList!;
+        Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (imp.Category, imp.LayoutOptions.ItemAspectRatio, imp.LayoutOptions.TierAspectRatio, imp.LayoutOptions.ItemSize));
+        Assert.Contains(imp.Items.Values, i => i.CustomSize == 180);
+
+        // Category text search and exact filter for lists and templates
+        List<TierListSummary> sums =
+        [
+            new() { Title = "Frieren", Category = "Anime" },
+            new() { Title = "Zelda", Category = "Video Games" },
+            new() { Title = "Tax Forms", Category = "Documents" }
+        ];
+        Assert.Single(LibraryQuery.FilterAndSortLists(sums, "anime", ListSortOrder.RecentlyUpdated));
+        Assert.Single(LibraryQuery.FilterAndSortLists(sums, null, ListSortOrder.RecentlyUpdated, "Video Games"), s => s.Title == "Zelda");
+        Assert.Empty(LibraryQuery.FilterAndSortLists(sums, "zelda", ListSortOrder.RecentlyUpdated, "Documents"));
+
+        List<TierTemplate> tpls =
+        [
+            new() { Name = "Seasonal", Category = "Anime" },
+            new() { Name = "Receipts", Category = "Documents" }
+        ];
+        Assert.Single(LibraryQuery.FilterAndSortTemplates(tpls, "documents", TemplateSortOrder.RecentlyUpdated));
+        Assert.Single(LibraryQuery.FilterAndSortTemplates(tpls, null, TemplateSortOrder.RecentlyUpdated, "anime"), t => t.Name == "Seasonal");
+    }
 }

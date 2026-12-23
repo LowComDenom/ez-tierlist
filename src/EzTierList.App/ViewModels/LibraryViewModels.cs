@@ -13,6 +13,7 @@ public sealed partial class LibraryCardViewModel : ObservableObject
     public Guid Id { get; init; }
     public string Title { get; init; } = "";
     public string Description { get; init; } = "";
+    public string Category { get; init; } = "";
     public string? IconAssetId { get; init; }
     public IReadOnlyList<TierDefinition> Tiers { get; init; } = [];
     public string LayoutBadge { get; init; } = "";
@@ -32,7 +33,7 @@ public sealed partial class LibraryCardViewModel : ObservableObject
 
     public static LibraryCardViewModel FromList(TierListSummary s) => new()
     {
-        Id = s.Id, Title = s.Title, Description = s.Description, IconAssetId = s.IconAssetId,
+        Id = s.Id, Title = s.Title, Description = s.Description, Category = s.Category, IconAssetId = s.IconAssetId,
         Tiers = s.TiersPreview, LayoutBadge = LayoutMetadata.GetShortBadge(s.Layout),
         MetaText = LayoutMetadata.UsesTierRows(s.Layout) || s.Layout == TierListLayout.AlignmentChart
             ? $"{s.TierCount} tiers · {s.ItemCount} item(s)" : $"{s.ItemCount} item(s)",
@@ -53,7 +54,7 @@ public sealed partial class LibraryCardViewModel : ObservableObject
         };
         return new()
         {
-            Id = t.Id, Title = t.Name, Description = t.Description, IconAssetId = t.IconAssetId,
+            Id = t.Id, Title = t.Name, Description = t.Description, Category = t.Category, IconAssetId = t.IconAssetId,
             Tiers = t.Tiers, LayoutBadge = LayoutMetadata.GetShortBadge(t.Layout),
             MetaText = t.StarterItems.Count > 0 ? $"{info} · {t.StarterItems.Count} starter item(s)" : info,
             PrimaryButtonText = "Use Template", TemplateModel = t
@@ -63,13 +64,16 @@ public sealed partial class LibraryCardViewModel : ObservableObject
 
 public sealed partial class ListsWorkspaceViewModel : ObservableObject
 {
+    public const string AllCategoriesLabel = "All categories";
     private readonly AppServices _services;
     private readonly Dictionary<Guid, LibraryCardViewModel> _cards = [];
     private readonly HashSet<Guid> _selectedIds = [];
+    private bool _updatingCategories;
 
     public event EventHandler? CardsChanged;
     public ObservableCollection<TierListSummary> Lists { get; } = [];
     public ObservableCollection<LibraryCardViewModel> ListCards { get; } = [];
+    public ObservableCollection<string> Categories { get; } = [AllCategoriesLabel];
     public TierListEditorViewModel Editor { get; }
 
     [ObservableProperty] public partial TierListSummary? SelectedSummary { get; set; }
@@ -77,13 +81,14 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
     [ObservableProperty] public partial bool IsGridView { get; set; }
     [ObservableProperty] public partial bool IsSelectionMode { get; set; }
     [ObservableProperty] public partial string SearchQuery { get; set; } = "";
+    [ObservableProperty] public partial string SelectedCategory { get; set; } = AllCategoriesLabel;
     [ObservableProperty] public partial int SelectedSortIndex { get; set; }
 
     public int SelectedCount => _selectedIds.Count;
     public bool HasSelection => _selectedIds.Count > 0;
     public bool ShowSelectButton => ShowGridView && !IsSelectionMode;
     public string SelectionSummaryText => $"{_selectedIds.Count} selected";
-    public bool HasSearchFilter => !string.IsNullOrWhiteSpace(SearchQuery);
+    public bool HasSearchFilter => !string.IsNullOrWhiteSpace(SearchQuery) || SelectedCategory != AllCategoriesLabel;
     public bool ShowGridView => !IsEmpty && IsGridView;
     public bool ShowNoSearchMatches => ShowGridView && ListCards.Count == 0 && HasSearchFilter;
     public bool ShowEditorView => !IsEmpty && !IsGridView && Editor.HasDocument;
@@ -106,8 +111,29 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
     partial void OnIsGridViewChanged(bool value) { if (!value && IsSelectionMode) IsSelectionMode = false; RaiseView(); }
     partial void OnIsSelectionModeChanged(bool value) { if (!value) ClearSelection(); RaiseView(); CardsChanged?.Invoke(this, EventArgs.Empty); }
     partial void OnSearchQueryChanged(string value) => ApplyFilter();
+    partial void OnSelectedCategoryChanged(string value)
+    {
+        if (_updatingCategories) return;
+        if (string.IsNullOrWhiteSpace(value)) { SelectedCategory = AllCategoriesLabel; return; }
+        ApplyFilter();
+    }
     partial void OnSelectedSortIndexChanged(int value) => ApplyFilter();
-    public void ClearSearch() => SearchQuery = "";
+    public void ClearSearch() { SearchQuery = ""; SelectedCategory = AllCategoriesLabel; }
+
+    private void RefreshCategories(IEnumerable<string> raw)
+    {
+        _updatingCategories = true;
+        try
+        {
+            var prev = SelectedCategory;
+            var distinct = raw.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList();
+            Categories.Clear(); Categories.Add(AllCategoriesLabel);
+            foreach (var c in distinct) Categories.Add(c);
+            SelectedCategory = Categories.FirstOrDefault(c => c.Equals(prev, StringComparison.OrdinalIgnoreCase)) ?? AllCategoriesLabel;
+        }
+        finally { _updatingCategories = false; }
+    }
 
     public void ToggleSelection(Guid id)
     {
@@ -158,8 +184,9 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
     private void ApplyFilter()
     {
         var sort = SelectedSortIndex is >= 0 and <= 4 ? (ListSortOrder)SelectedSortIndex : ListSortOrder.RecentlyUpdated;
+        var cat = SelectedCategory == AllCategoriesLabel ? null : SelectedCategory;
         ListCards.Clear();
-        foreach (var s in LibraryQuery.FilterAndSortLists(Lists, SearchQuery, sort))
+        foreach (var s in LibraryQuery.FilterAndSortLists(Lists, SearchQuery, sort, cat))
         {
             if (!_cards.TryGetValue(s.Id, out var c) || c.ListSummary != s)
             { c = LibraryCardViewModel.FromList(s); _cards[s.Id] = c; _ = c.LoadIconAsync(_services); }
@@ -181,6 +208,7 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
             _ = c.LoadIconAsync(_services);
         }
         _selectedIds.IntersectWith(Lists.Select(s => s.Id));
+        RefreshCategories(Lists.Select(s => s.Category));
         IsEmpty = Lists.Count == 0;
         ApplyFilter();
         if (IsEmpty) { SelectedSummary = null; Editor.Clear(); return; }
@@ -202,22 +230,23 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         RaiseView();
     }
 
-    public async Task CreateBlankListAsync(string title, string? desc, TierListLayout layout)
+    public async Task CreateBlankListAsync(string title, string? desc, TierListLayout layout, string? category = null)
     {
         var tiers = layout == TierListLayout.Classic
             ? _services.Config.DefaultTiers.Select(d => new TierRow { Name = d.Name, ColorHex = d.Color }).ToList()
             : layout is TierListLayout.Bracket or TierListLayout.Spectrum or TierListLayout.QuadrantChart ? [] : TierListDocument.CreateDefaultTiersForLayout(layout);
-        var doc = new TierListDocument { Title = string.IsNullOrWhiteSpace(title) ? "Untitled Tier List" : title.Trim(), Description = desc?.Trim() ?? "", Layout = layout, Tiers = tiers };
+        var doc = new TierListDocument { Title = string.IsNullOrWhiteSpace(title) ? "Untitled Tier List" : title.Trim(), Description = desc?.Trim() ?? "", Category = category?.Trim() ?? "", Layout = layout, Tiers = tiers };
         if (layout == TierListLayout.AlignmentChart) doc.EnsureAlignmentDimensions();
         await _services.TierListRepository.SaveAsync(doc);
         await LoadLibraryAsync(doc.Id);
         IsGridView = false;
     }
 
-    public async Task CreateFromTemplateAsync(TierTemplate tpl, string title, string? desc)
+    public async Task CreateFromTemplateAsync(TierTemplate tpl, string title, string? desc, string? category = null)
     {
         var doc = tpl.CreateTierList(title);
         if (!string.IsNullOrWhiteSpace(desc)) doc.Description = desc.Trim();
+        if (!string.IsNullOrWhiteSpace(category)) doc.Category = category.Trim();
         await _services.TierListRepository.SaveAsync(doc);
         await LoadLibraryAsync(doc.Id);
         IsGridView = false;
@@ -242,11 +271,12 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         _services.Notify("List deleted", $"Removed \"{title}\".", InfoBarSeverity.Informational);
     }
 
-    public async Task SaveAsTemplateAsync(string name, string? desc, bool includeItems)
+    public async Task SaveAsTemplateAsync(string name, string? desc, bool includeItems, string? category = null)
     {
         if (Editor.Document is null) return;
         await Editor.SaveNowAsync();
         var tpl = TierTemplate.FromTierList(Editor.Document, name, desc, includeItems);
+        if (category is not null) tpl.Category = category.Trim();
         await _services.TemplateRepository.SaveAsync(tpl);
         _services.Notify("Template saved", includeItems ? $"Saved \"{tpl.Name}\" with {tpl.StarterItems.Count} starter item(s)." : $"Saved \"{tpl.Name}\" (structure only).", InfoBarSeverity.Success);
     }
@@ -337,6 +367,7 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         if (idx >= 0) { Lists[idx] = s; if (SelectedSummary?.Id == s.Id) SelectedSummary = s; }
         else { Lists.Insert(0, s); SelectedSummary = s; }
         var c = LibraryCardViewModel.FromList(s); _cards[s.Id] = c; _ = c.LoadIconAsync(_services);
+        RefreshCategories(Lists.Select(x => x.Category));
         IsEmpty = Lists.Count == 0;
         ApplyFilter();
     }
@@ -344,31 +375,56 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
 
 public sealed partial class TemplatesViewModel : ObservableObject
 {
+    public const string AllCategoriesLabel = "All categories";
     private readonly AppServices _services;
     private readonly Dictionary<Guid, LibraryCardViewModel> _cards = [];
     private readonly HashSet<Guid> _selectedIds = [];
     private List<TierTemplate> _all = [];
+    private bool _updatingCategories;
 
     public event EventHandler? CardsChanged;
     public ObservableCollection<LibraryCardViewModel> Templates { get; } = [];
+    public ObservableCollection<string> Categories { get; } = [AllCategoriesLabel];
     [ObservableProperty] public partial bool IsEmpty { get; set; }
     [ObservableProperty] public partial bool IsSelectionMode { get; set; }
     [ObservableProperty] public partial string SearchQuery { get; set; } = "";
+    [ObservableProperty] public partial string SelectedCategory { get; set; } = AllCategoriesLabel;
     [ObservableProperty] public partial int SelectedSortIndex { get; set; }
 
     public int SelectedCount => _selectedIds.Count;
     public bool HasSelection => _selectedIds.Count > 0;
     public bool ShowSelectButton => !IsEmpty && !IsSelectionMode;
     public string SelectionSummaryText => $"{_selectedIds.Count} selected";
-    public bool HasSearchFilter => !string.IsNullOrWhiteSpace(SearchQuery);
+    public bool HasSearchFilter => !string.IsNullOrWhiteSpace(SearchQuery) || SelectedCategory != AllCategoriesLabel;
     public bool ShowNoSearchMatches => !IsEmpty && Templates.Count == 0 && HasSearchFilter;
 
     public TemplatesViewModel(AppServices services) => _services = services;
     partial void OnSearchQueryChanged(string value) => ApplyFilter();
+    partial void OnSelectedCategoryChanged(string value)
+    {
+        if (_updatingCategories) return;
+        if (string.IsNullOrWhiteSpace(value)) { SelectedCategory = AllCategoriesLabel; return; }
+        ApplyFilter();
+    }
     partial void OnSelectedSortIndexChanged(int value) => ApplyFilter();
     partial void OnIsEmptyChanged(bool value) { OnPropertyChanged(nameof(ShowNoSearchMatches)); RaiseSelection(); }
     partial void OnIsSelectionModeChanged(bool value) { if (!value) ClearSelection(); RaiseSelection(); CardsChanged?.Invoke(this, EventArgs.Empty); }
-    public void ClearSearch() => SearchQuery = "";
+    public void ClearSearch() { SearchQuery = ""; SelectedCategory = AllCategoriesLabel; }
+
+    private void RefreshCategories(IEnumerable<string> raw)
+    {
+        _updatingCategories = true;
+        try
+        {
+            var prev = SelectedCategory;
+            var distinct = raw.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList();
+            Categories.Clear(); Categories.Add(AllCategoriesLabel);
+            foreach (var c in distinct) Categories.Add(c);
+            SelectedCategory = Categories.FirstOrDefault(c => c.Equals(prev, StringComparison.OrdinalIgnoreCase)) ?? AllCategoriesLabel;
+        }
+        finally { _updatingCategories = false; }
+    }
 
     public void ToggleSelection(Guid id)
     {
@@ -412,8 +468,9 @@ public sealed partial class TemplatesViewModel : ObservableObject
     private void ApplyFilter()
     {
         var sort = SelectedSortIndex is >= 0 and <= 4 ? (TemplateSortOrder)SelectedSortIndex : TemplateSortOrder.RecentlyUpdated;
+        var cat = SelectedCategory == AllCategoriesLabel ? null : SelectedCategory;
         Templates.Clear();
-        foreach (var t in LibraryQuery.FilterAndSortTemplates(_all, SearchQuery, sort))
+        foreach (var t in LibraryQuery.FilterAndSortTemplates(_all, SearchQuery, sort, cat))
         {
             if (!_cards.TryGetValue(t.Id, out var c) || c.TemplateModel != t)
             { c = LibraryCardViewModel.FromTemplate(t); _cards[t.Id] = c; _ = c.LoadIconAsync(_services); }
@@ -431,6 +488,7 @@ public sealed partial class TemplatesViewModel : ObservableObject
         _all = (await _services.TemplateRepository.ListAsync()).ToList();
         _cards.Clear();
         _selectedIds.IntersectWith(_all.Select(t => t.Id));
+        RefreshCategories(_all.Select(t => t.Category));
         var tasks = _all.Select(t => { var c = LibraryCardViewModel.FromTemplate(t); _cards[t.Id] = c; return c.LoadIconAsync(_services); }).ToList();
         IsEmpty = _all.Count == 0;
         if (IsEmpty) IsSelectionMode = false;

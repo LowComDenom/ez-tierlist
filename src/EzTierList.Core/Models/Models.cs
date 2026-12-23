@@ -3,6 +3,8 @@ namespace EzTierList.Core.Models;
 public enum TileSize { Compact, Medium, Large }
 public enum AssetKind { Image, File }
 public enum TierListLayout { Classic = 0, Pyramid, Grid, RankedList, AlignmentChart, Bracket, Spectrum, QuadrantChart }
+public enum AspectRatioPreset { Auto, Square, Portrait, Poster, Landscape, Wide }
+public enum TierAspectRatioPreset { Auto, Square, Portrait, Poster, Landscape, Wide }
 public enum ListSortOrder { RecentlyUpdated, NameAscending, NameDescending, MostItems, Layout }
 public enum TemplateSortOrder { RecentlyUpdated, NameAscending, NameDescending, Layout, MostStarterItems }
 
@@ -45,11 +47,13 @@ public sealed class TierItem
     public string? AssetId { get; set; }
     public string? CoverAssetId { get; set; }
     public string? AccentColor { get; set; }
+    public double? CustomSize { get; set; }
 
     public TierItem Clone(bool newId = false) => new()
     {
         Id = newId ? Guid.NewGuid() : Id, Label = Label, Notes = Notes,
-        AssetId = AssetId, CoverAssetId = CoverAssetId, AccentColor = AccentColor
+        AssetId = AssetId, CoverAssetId = CoverAssetId, AccentColor = AccentColor,
+        CustomSize = CustomSize
     };
 }
 
@@ -89,6 +93,9 @@ public sealed class LayoutOptions
     public string QuadrantLeftLabel { get; set; } = "Low Effort";
     public string QuadrantRightLabel { get; set; } = "High Effort";
     public List<string> QuadrantCornerLabels { get; set; } = ["Quick Wins", "Major Projects", "Fill-Ins", "Thankless Tasks"];
+    public AspectRatioPreset ItemAspectRatio { get; set; } = AspectRatioPreset.Auto;
+    public TierAspectRatioPreset TierAspectRatio { get; set; } = TierAspectRatioPreset.Auto;
+    public int? ItemSize { get; set; }
 
     public LayoutOptions Clone() => new()
     {
@@ -96,13 +103,17 @@ public sealed class LayoutOptions
         BracketSize = BracketSize, SpectrumLeftLabel = SpectrumLeftLabel, SpectrumRightLabel = SpectrumRightLabel,
         QuadrantTopLabel = QuadrantTopLabel, QuadrantBottomLabel = QuadrantBottomLabel,
         QuadrantLeftLabel = QuadrantLeftLabel, QuadrantRightLabel = QuadrantRightLabel,
-        QuadrantCornerLabels = [.. QuadrantCornerLabels]
+        QuadrantCornerLabels = [.. QuadrantCornerLabels],
+        ItemAspectRatio = ItemAspectRatio, TierAspectRatio = TierAspectRatio, ItemSize = ItemSize
     };
 
     public void Normalize()
     {
         GridColumns = Math.Clamp(GridColumns, 2, 4);
         BracketSize = BracketSize <= 4 ? 4 : BracketSize <= 8 ? 8 : 16;
+        if (!Enum.IsDefined(ItemAspectRatio)) ItemAspectRatio = AspectRatioPreset.Auto;
+        if (!Enum.IsDefined(TierAspectRatio)) TierAspectRatio = TierAspectRatioPreset.Auto;
+        if (ItemSize.HasValue) ItemSize = Math.Clamp(ItemSize.Value, 56, 260);
         AlignmentColumns = NormList(AlignmentColumns, ["Lawful", "Neutral", "Chaotic"], "Col");
         AlignmentRows = NormList(AlignmentRows, ["Good", "Neutral", "Evil"], "Row");
         SpectrumLeftLabel = string.IsNullOrWhiteSpace(SpectrumLeftLabel) ? "Low" : SpectrumLeftLabel.Trim();
@@ -129,6 +140,70 @@ public sealed class LayoutOptions
 public static class LayoutMetadata
 {
     public static IReadOnlyList<TierListLayout> All { get; } = Enum.GetValues<TierListLayout>();
+    public static IReadOnlyList<AspectRatioPreset> ItemAspectRatios { get; } = Enum.GetValues<AspectRatioPreset>();
+    public static IReadOnlyList<TierAspectRatioPreset> TierAspectRatios { get; } = Enum.GetValues<TierAspectRatioPreset>();
+
+    public static double? GetAspectRatio(AspectRatioPreset p) => p switch
+    {
+        AspectRatioPreset.Auto => null,
+        AspectRatioPreset.Portrait => 0.75,
+        AspectRatioPreset.Poster => 2.0 / 3.0,
+        AspectRatioPreset.Landscape => 4.0 / 3.0,
+        AspectRatioPreset.Wide => 16.0 / 9.0,
+        _ => 1.0
+    };
+
+    public static double? GetTierAspectRatio(TierAspectRatioPreset p) => p switch
+    {
+        TierAspectRatioPreset.Auto => null,
+        TierAspectRatioPreset.Portrait => 0.75,
+        TierAspectRatioPreset.Poster => 2.0 / 3.0,
+        TierAspectRatioPreset.Landscape => 4.0 / 3.0,
+        TierAspectRatioPreset.Wide => 16.0 / 9.0,
+        _ => 1.0
+    };
+
+    public static string GetAspectRatioLabel(AspectRatioPreset p) => p switch
+    {
+        AspectRatioPreset.Auto => "Auto",
+        AspectRatioPreset.Portrait => "Portrait (3:4)",
+        AspectRatioPreset.Poster => "Poster (2:3)",
+        AspectRatioPreset.Landscape => "Landscape (4:3)",
+        AspectRatioPreset.Wide => "Wide (16:9)",
+        _ => "Square (1:1)"
+    };
+
+    public static string GetTierAspectRatioLabel(TierAspectRatioPreset p) => p switch
+    {
+        TierAspectRatioPreset.Auto => "Auto",
+        TierAspectRatioPreset.Portrait => "Portrait (3:4)",
+        TierAspectRatioPreset.Poster => "Poster (2:3)",
+        TierAspectRatioPreset.Landscape => "Landscape (4:3)",
+        TierAspectRatioPreset.Wide => "Wide (16:9)",
+        _ => "Square (1:1)"
+    };
+
+    public static double ResolveRatio(AspectRatioPreset p, double? naturalRatio) =>
+        GetAspectRatio(p) ?? (naturalRatio is > 0 ? Math.Clamp(naturalRatio.Value, 0.45, 2.4) : 1.0);
+
+    public static (double Width, double Height) GetTileSize(double baseDimension, AspectRatioPreset p, double? naturalRatio = null)
+    {
+        var sr = Math.Sqrt(ResolveRatio(p, naturalRatio));
+        return (Math.Round(baseDimension * sr), Math.Round(baseDimension / sr));
+    }
+
+    public static (double Width, double Height) GetTileSizeForHeight(double targetHeight, AspectRatioPreset p, double? naturalRatio = null, double maxWidth = double.MaxValue)
+    {
+        var r = ResolveRatio(p, naturalRatio);
+        var w = Math.Round(targetHeight * r);
+        var h = Math.Round(targetHeight);
+        if (w > maxWidth)
+        {
+            w = Math.Round(maxWidth);
+            h = Math.Max(24, Math.Round(w / r));
+        }
+        return (w, h);
+    }
 
     public static string GetDisplayName(TierListLayout l) => l switch
     {
@@ -165,11 +240,13 @@ public static class LayoutMetadata
 
 public static class LibraryQuery
 {
-    public static IReadOnlyList<TierListSummary> FilterAndSortLists(IEnumerable<TierListSummary> src, string? q, ListSortOrder sort)
+    public static IReadOnlyList<TierListSummary> FilterAndSortLists(IEnumerable<TierListSummary> src, string? q, ListSortOrder sort, string? category = null)
     {
+        var cat = category?.Trim();
         var n = q?.Trim();
-        var f = string.IsNullOrEmpty(n) ? src : src.Where(s =>
-            Has(s.Title, n) || Has(s.Description, n) || Has(LayoutMetadata.GetDisplayName(s.Layout), n) ||
+        var f = string.IsNullOrEmpty(cat) ? src : src.Where(s => s.Category.Equals(cat, StringComparison.OrdinalIgnoreCase));
+        f = string.IsNullOrEmpty(n) ? f : f.Where(s =>
+            Has(s.Title, n) || Has(s.Description, n) || Has(s.Category, n) || Has(LayoutMetadata.GetDisplayName(s.Layout), n) ||
             Has(LayoutMetadata.GetShortBadge(s.Layout), n) || s.TiersPreview.Any(t => Has(t.Name, n)));
         return (sort switch
         {
@@ -181,11 +258,13 @@ public static class LibraryQuery
         }).ToList();
     }
 
-    public static IReadOnlyList<TierTemplate> FilterAndSortTemplates(IEnumerable<TierTemplate> src, string? q, TemplateSortOrder sort)
+    public static IReadOnlyList<TierTemplate> FilterAndSortTemplates(IEnumerable<TierTemplate> src, string? q, TemplateSortOrder sort, string? category = null)
     {
+        var cat = category?.Trim();
         var n = q?.Trim();
-        var f = string.IsNullOrEmpty(n) ? src : src.Where(t =>
-            Has(t.Name, n) || Has(t.Description, n) || Has(LayoutMetadata.GetDisplayName(t.Layout), n) ||
+        var f = string.IsNullOrEmpty(cat) ? src : src.Where(t => t.Category.Equals(cat, StringComparison.OrdinalIgnoreCase));
+        f = string.IsNullOrEmpty(n) ? f : f.Where(t =>
+            Has(t.Name, n) || Has(t.Description, n) || Has(t.Category, n) || Has(LayoutMetadata.GetDisplayName(t.Layout), n) ||
             Has(LayoutMetadata.GetShortBadge(t.Layout), n) || t.Tiers.Any(d => Has(d.Name, n)));
         return (sort switch
         {

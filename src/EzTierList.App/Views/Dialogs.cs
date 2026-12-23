@@ -8,11 +8,12 @@ namespace EzTierList.App.Views;
 
 public static class Dialogs
 {
-    public static async Task<(string Title, string? Description, TierTemplate? Template, TierListLayout BlankLayout)?> ShowNewListAsync(
+    public static async Task<(string Title, string? Description, string? Category, TierTemplate? Template, TierListLayout BlankLayout)?> ShowNewListAsync(
         XamlRoot root, IReadOnlyList<TierTemplate> templates, TierTemplate? preselected = null)
     {
         var titleBox = new TextBox { Header = "Title", PlaceholderText = "e.g. Favorite Indie Games", Text = "Untitled Tier List" };
         var descBox = new TextBox { Header = "Description (optional)", PlaceholderText = "Leave blank to inherit template description", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64 };
+        var catBox = new TextBox { Header = "Category (optional)", PlaceholderText = "e.g. Anime, Video Games, Documents" };
         var tplCombo = new ComboBox { Header = "Start from", HorizontalAlignment = HorizontalAlignment.Stretch, DisplayMemberPath = "Name" };
         var layoutCombo = UiHelpers.BuildLayoutCombo("Layout");
         var hint = new TextBlock { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
@@ -37,41 +38,43 @@ public static class Dialogs
         titleBox.SelectAll();
 
         var panel = new StackPanel { Spacing = 12, MinWidth = 360 };
-        foreach (UIElement el in new UIElement[] { titleBox, descBox, tplCombo, layoutCombo, hint }) panel.Children.Add(el);
+        foreach (UIElement el in new UIElement[] { titleBox, descBox, catBox, tplCombo, layoutCombo, hint }) panel.Children.Add(el);
         var dlg = new ContentDialog { Title = "New Tier List", Content = panel, PrimaryButtonText = "Create", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = root };
         App.Services.ApplyTheme(dlg);
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return null;
         return (string.IsNullOrWhiteSpace(titleBox.Text) ? "Untitled Tier List" : titleBox.Text.Trim(),
             string.IsNullOrWhiteSpace(descBox.Text) ? null : descBox.Text.Trim(),
+            string.IsNullOrWhiteSpace(catBox.Text) ? null : catBox.Text.Trim(),
             (tplCombo.SelectedItem as PickerOpt)?.Template,
             LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)]);
     }
 
-    public static async Task<(string Name, string Description, bool IncludeItems)?> ShowSaveAsTemplateAsync(
-        XamlRoot root, string defaultName, string defaultDesc, int itemCount)
+    public static async Task<(string Name, string Description, string Category, bool IncludeItems)?> ShowSaveAsTemplateAsync(
+        XamlRoot root, string defaultName, string defaultDesc, string defaultCategory, int itemCount)
     {
         var nameBox = new TextBox { Header = "Template Name", Text = defaultName };
         var descBox = new TextBox { Header = "Description (optional)", Text = defaultDesc, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64 };
+        var catBox = new TextBox { Header = "Category (optional)", PlaceholderText = "e.g. Anime, Video Games, Documents", Text = defaultCategory };
         var chk = new CheckBox { Content = "Include current items as unranked starter pool", IsEnabled = itemCount > 0 };
         var hint = new TextBlock { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Text = itemCount > 0 ? $"Copies all {itemCount} item(s) and assets into the starter pool." : "Saves tier structure and layout only." };
         nameBox.SelectAll();
 
         var panel = new StackPanel { Spacing = 12, MinWidth = 360 };
-        foreach (UIElement el in new UIElement[] { nameBox, descBox, chk, hint }) panel.Children.Add(el);
+        foreach (UIElement el in new UIElement[] { nameBox, descBox, catBox, chk, hint }) panel.Children.Add(el);
         var dlg = new ContentDialog { Title = "Save as Template", Content = panel, PrimaryButtonText = "Save Template", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = root };
         App.Services.ApplyTheme(dlg);
-        return await dlg.ShowAsync() == ContentDialogResult.Primary ? (nameBox.Text.Trim(), descBox.Text.Trim(), chk.IsChecked == true) : null;
+        return await dlg.ShowAsync() == ContentDialogResult.Primary ? (nameBox.Text.Trim(), descBox.Text.Trim(), catBox.Text.Trim(), chk.IsChecked == true) : null;
     }
 
     public static async Task<(string Label, string? Notes)?> ShowAddTextItemAsync(XamlRoot root)
     {
-        var lbl = new TextBox { PlaceholderText = "Item label" };
-        var notes = new TextBox { PlaceholderText = "Optional notes", AcceptsReturn = true, Height = 64 };
+        var lbl = new TextBox { Header = "Label (optional)", PlaceholderText = "Shown as the item's label" };
+        var notes = new TextBox { Header = "Notes (optional)", PlaceholderText = "Drawn in place of a thumbnail", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 72 };
         var panel = new StackPanel { Spacing = 10, MinWidth = 320 };
         panel.Children.Add(lbl); panel.Children.Add(notes);
         var dlg = new ContentDialog { Title = "Add Text Item", Content = panel, PrimaryButtonText = "Add", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = root };
         App.Services.ApplyTheme(dlg);
-        return await dlg.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(lbl.Text) ? (lbl.Text, notes.Text) : null;
+        return await dlg.ShowAsync() == ContentDialogResult.Primary ? (lbl.Text.Trim(), notes.Text) : null;
     }
 
     public static async Task<(string Label, string? Notes, string? AssetId, string? CoverAssetId)?> ShowEditItemAsync(XamlRoot root, AppServices svc, TierItem item)
@@ -84,7 +87,7 @@ public static class Dialogs
         var panel = new StackPanel { Spacing = 12, MinWidth = 400 };
         panel.Children.Add(lbl); panel.Children.Add(notes);
         panel.Children.Add(FileRow("Attached asset (image or file)", () => svc.AssetStore.TryGetRecord(assetId)?.OriginalFileName ?? "None attached",
-            async () => { if (await svc.FilePicker.PickSingleFileAsync() is { } f) { var r = await svc.AssetStore.ImportFileAsync(f.Path); assetId = r.Id; if (string.IsNullOrWhiteSpace(lbl.Text)) lbl.Text = Path.GetFileNameWithoutExtension(r.OriginalFileName); } },
+            async () => { if (await svc.FilePicker.PickSingleFileAsync() is { } f) { var r = await svc.AssetStore.ImportFileAsync(f.Path); assetId = r.Id; } },
             () => assetId = null));
         panel.Children.Add(FileRow("Custom thumbnail image (optional)", () => svc.AssetStore.TryGetRecord(coverId)?.OriginalFileName ?? "Use asset default",
             async () => { if (await svc.FilePicker.PickImageAsync() is { } f) coverId = (await svc.AssetStore.ImportFileAsync(f.Path)).Id; },
@@ -129,6 +132,7 @@ public static class Dialogs
 
         var nameBox = new TextBox { Header = "Template Name", Text = copy.Name };
         var descBox = new TextBox { Header = "Description (optional)", Text = copy.Description };
+        var catBox = new TextBox { Header = "Category (optional)", PlaceholderText = "e.g. Anime, Video Games, Documents", Text = copy.Category };
         var layoutCombo = UiHelpers.BuildLayoutCombo("Layout", (int)copy.Layout);
         var optsHost = new StackPanel { Spacing = 8 };
         var tiersPanel = new StackPanel { Spacing = 6 };
@@ -167,7 +171,7 @@ public static class Dialogs
                 var idx = i; var it = copy.StarterItems[i]; var rec = svc.AssetStore.TryGetRecord(it.AssetId);
                 var row = new Grid { ColumnSpacing = 8 };
                 row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-                var lb = new TextBox { Text = it.Label }; lb.TextChanged += (_, _) => it.Label = lb.Text;
+                var lb = new TextBox { Text = it.Label, PlaceholderText = "Optional label" }; lb.TextChanged += (_, _) => it.Label = lb.Text;
                 var bt = rec is null ? "TEXT" : rec.Kind == AssetKind.Image ? "IMG" : rec.Extension.TrimStart('.').ToUpperInvariant();
                 var bd = new Border { Style = UiHelpers.Styled("EzSmallBadgeBorderStyle"), Padding = new(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = string.IsNullOrWhiteSpace(bt) ? "FILE" : bt, FontSize = 11, Opacity = 0.8 } };
                 var rm = SmallBtn("\uE74D", true, () => { copy.StarterItems.RemoveAt(idx); RebuildItems(); });
@@ -197,14 +201,13 @@ public static class Dialogs
         tiersSection.Children.Add(new Grid { Children = { new TextBlock { Text = "Tiers", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }, addTier } });
         tiersSection.Children.Add(tiersPanel);
 
-        var addTxt = new Button { Content = "+ Text Item" }; addTxt.Click += (_, _) => { copy.StarterItems.Add(new() { Label = $"Item {copy.StarterItems.Count + 1}", AccentColor = ColorHelperEx.MinimalPalette[copy.StarterItems.Count % ColorHelperEx.MinimalPalette.Length] }); RebuildItems(); };
+        var addTxt = new Button { Content = "+ Text Item" }; addTxt.Click += (_, _) => { copy.StarterItems.Add(new() { Label = "", AccentColor = ColorHelperEx.MinimalPalette[copy.StarterItems.Count % ColorHelperEx.MinimalPalette.Length] }); RebuildItems(); };
         var addFiles = new Button { Content = "+ Add Files" }; addFiles.Click += async (_, _) =>
         {
             foreach (var f in await svc.FilePicker.PickFilesAsync())
             {
                 var r = await svc.AssetStore.ImportFileAsync(f.Path);
-                var l = Path.GetFileNameWithoutExtension(r.OriginalFileName);
-                copy.StarterItems.Add(new() { Label = string.IsNullOrWhiteSpace(l) ? r.OriginalFileName : l, AssetId = r.Id, AccentColor = ColorHelperEx.MinimalPalette[copy.StarterItems.Count % ColorHelperEx.MinimalPalette.Length] });
+                copy.StarterItems.Add(new() { Label = "", AssetId = r.Id, AccentColor = ColorHelperEx.MinimalPalette[copy.StarterItems.Count % ColorHelperEx.MinimalPalette.Length] });
             }
             RebuildItems();
         };
@@ -213,7 +216,7 @@ public static class Dialogs
         foreach (UIElement el in new UIElement[]
         {
             new StackPanel { Spacing = 6, Children = { new TextBlock { Text = "Icon (optional)", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }, iconGrid } },
-            nameBox, descBox, layoutCombo, optsHost, tiersSection,
+            nameBox, descBox, catBox, layoutCombo, optsHost, tiersSection,
             new Grid { Children = { new TextBlock { Text = "Starter Item Pool (optional)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, Children = { addTxt, addFiles } } } },
             emptyHint, itemsPanel
         }) body.Children.Add(el);
@@ -224,7 +227,7 @@ public static class Dialogs
         if (await dlg.ShowAsync() != ContentDialogResult.Primary) return null;
 
         copy.Name = string.IsNullOrWhiteSpace(nameBox.Text) ? "Untitled Template" : nameBox.Text.Trim();
-        copy.Description = descBox.Text.Trim(); copy.LayoutOptions.Normalize(); copy.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        copy.Description = descBox.Text.Trim(); copy.Category = catBox.Text.Trim(); copy.LayoutOptions.Normalize(); copy.UpdatedAtUtc = DateTimeOffset.UtcNow;
         if (copy.Layout == TierListLayout.AlignmentChart)
         {
             var tmp = new TierListDocument { Layout = TierListLayout.AlignmentChart, LayoutOptions = copy.LayoutOptions.Clone() };

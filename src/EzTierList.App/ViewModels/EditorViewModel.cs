@@ -24,19 +24,22 @@ public sealed partial class TierItemViewModel : ObservableObject
     public TierItem Model { get; }
     public Guid Id => Model.Id;
     public AssetRecord? AssetRecord { get; private set; }
+    public double? NaturalAspectRatio { get; private set; }
 
     [ObservableProperty] public partial string Label { get; set; }
     [ObservableProperty] public partial string Notes { get; set; }
     [ObservableProperty] public partial ImageSource? Thumbnail { get; set; }
     [ObservableProperty] public partial bool ShowLabel { get; set; } = true;
-    [ObservableProperty] public partial double TileDimension { get; set; } = 92;
+    [ObservableProperty] public partial double TileDimension { get; set; } = 124;
     [ObservableProperty] public partial string ExtensionBadge { get; set; } = "";
     [ObservableProperty] public partial bool HasAttachedFile { get; set; }
     [ObservableProperty] public partial bool ShowFallbackGlyph { get; set; }
     [ObservableProperty] public partial string TooltipText { get; set; } = "";
     [ObservableProperty] public partial string AccentColorHex { get; set; } = "#4C566A";
 
-    public string DisplayLabel => !string.IsNullOrWhiteSpace(Label) ? Label : AssetRecord?.OriginalFileName ?? "Item";
+    public bool HasLabel => !string.IsNullOrWhiteSpace(Label);
+    public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
+    public string DisplayLabel => Label.Trim();
 
     public TierItemViewModel(TierItem model, AssetRecord? rec, bool showLabel, double tileDim)
     {
@@ -53,19 +56,25 @@ public sealed partial class TierItemViewModel : ObservableObject
         ExtensionBadge = AssetRecord?.Kind == AssetKind.File
             ? (string.IsNullOrWhiteSpace(AssetRecord.Extension) ? "FILE" : AssetRecord.Extension.TrimStart('.').ToUpperInvariant()) : "";
         AccentColorHex = string.IsNullOrWhiteSpace(Model.AccentColor) ? "#4C566A" : Model.AccentColor;
-        var tips = new List<string> { DisplayLabel };
+        var tips = new List<string>();
+        if (HasLabel) tips.Add(DisplayLabel);
         if (AssetRecord is not null) tips.Add($"File: {AssetRecord.OriginalFileName}");
-        if (!string.IsNullOrWhiteSpace(Model.Notes)) tips.Add(Model.Notes);
+        if (HasNotes) tips.Add(Notes);
+        if (tips.Count == 0) tips.Add(HasAttachedFile ? AssetRecord?.OriginalFileName ?? "File" : "Untitled item");
         if (HasAttachedFile) tips.Add("Double-click to open file");
         TooltipText = string.Join("\n", tips);
         ShowFallbackGlyph = Thumbnail is null;
+        OnPropertyChanged(nameof(HasLabel));
+        OnPropertyChanged(nameof(HasNotes));
         OnPropertyChanged(nameof(DisplayLabel));
     }
 
     public async Task LoadVisualAsync(AppServices svc)
     {
         AssetRecord = svc.AssetStore.TryGetRecord(Model.AssetId);
-        Thumbnail = await svc.AssetVisuals.GetThumbnailAsync(!string.IsNullOrWhiteSpace(Model.CoverAssetId) ? Model.CoverAssetId : Model.AssetId);
+        var visualId = !string.IsNullOrWhiteSpace(Model.CoverAssetId) ? Model.CoverAssetId : Model.AssetId;
+        Thumbnail = await svc.AssetVisuals.GetThumbnailAsync(visualId);
+        NaturalAspectRatio = svc.AssetVisuals.GetNaturalAspectRatio(visualId);
         Refresh();
     }
 }
@@ -86,6 +95,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 {
     private readonly AppServices _services;
     private readonly UndoRedoStack<TierListDocument> _history = new(50);
+    private readonly HashSet<Guid> _selectedTierIds = [];
     private CancellationTokenSource? _saveCts;
     private bool _loading;
 
@@ -96,6 +106,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 
     [ObservableProperty] public partial string Title { get; set; } = "";
     [ObservableProperty] public partial string Description { get; set; } = "";
+    [ObservableProperty] public partial string Category { get; set; } = "";
     [ObservableProperty] public partial ImageSource? IconImage { get; set; }
     [ObservableProperty] public partial bool HasIcon { get; set; }
     [ObservableProperty] public partial TierListLayout Layout { get; set; }
@@ -103,13 +114,23 @@ public sealed partial class TierListEditorViewModel : ObservableObject
     [ObservableProperty] public partial bool CanUndo { get; set; }
     [ObservableProperty] public partial bool CanRedo { get; set; }
     [ObservableProperty] public partial double TierLabelWidth { get; set; } = 96;
-    [ObservableProperty] public partial double TileDimension { get; set; } = 92;
+    [ObservableProperty] public partial double TileDimension { get; set; } = 124;
     [ObservableProperty] public partial bool ShowItemLabels { get; set; } = true;
+    [ObservableProperty] public partial bool IsTierSelectionMode { get; set; }
+    [ObservableProperty] public partial double ZoomLevel { get; set; } = 1.0;
+
+    public double EffectiveTileDimension => Document?.LayoutOptions.ItemSize ?? TileDimension;
 
     public bool HasUnrankedItems => UnrankedItems.Count > 0;
+    public bool HasCustomSizedUnrankedItems => UnrankedItems.Any(i => i.Model.CustomSize.HasValue);
     public bool SupportsAddTier => LayoutMetadata.UsesTierRows(Layout);
+    public bool SupportsTierSelection => SupportsAddTier && Tiers.Count > 0;
+    public int SelectedTierCount => _selectedTierIds.Count;
+    public bool HasSelectedTiers => _selectedTierIds.Count > 0;
+    public string SelectedTierSummaryText => $"{_selectedTierIds.Count} tier(s) selected";
     public string AddTierButtonLabel => Layout == TierListLayout.RankedList ? "+ Rank" : "+ Tier";
-    public bool SupportsLayoutOptions => Layout is TierListLayout.Grid or TierListLayout.AlignmentChart or TierListLayout.Bracket or TierListLayout.Spectrum or TierListLayout.QuadrantChart;
+    public bool SupportsLayoutOptions => true;
+    public string ZoomPercentText => $"{Math.Round(ZoomLevel * 100):0}%";
 
     public int SelectedLayoutIndex
     {
@@ -119,6 +140,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 
     public event EventHandler<TierListSummary>? DocumentSaved;
     public event EventHandler? LayoutSurfaceInvalidated;
+    public event EventHandler? ViewResetRequested;
 
     public TierListEditorViewModel(AppServices services)
     {
@@ -129,12 +151,47 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 
     partial void OnLayoutChanged(TierListLayout value)
     {
-        foreach (var p in new[] { nameof(SupportsAddTier), nameof(AddTierButtonLabel), nameof(SupportsLayoutOptions), nameof(SelectedLayoutIndex) })
+        foreach (var p in new[] { nameof(SupportsAddTier), nameof(SupportsTierSelection), nameof(AddTierButtonLabel), nameof(SupportsLayoutOptions), nameof(SelectedLayoutIndex) })
             OnPropertyChanged(p);
     }
 
     partial void OnTitleChanged(string value) { if (!_loading && Document is not null && Document.Title != value) { Document.Title = value; ScheduleSave(); } }
     partial void OnDescriptionChanged(string value) { if (!_loading && Document is not null && Document.Description != value) { Document.Description = value; ScheduleSave(); } }
+    partial void OnCategoryChanged(string value) { if (!_loading && Document is not null && Document.Category != value) { Document.Category = value.Trim(); ScheduleSave(); } }
+    partial void OnZoomLevelChanged(double value) => OnPropertyChanged(nameof(ZoomPercentText));
+    partial void OnIsTierSelectionModeChanged(bool value)
+    {
+        if (!value) _selectedTierIds.Clear();
+        RaiseTierSelection();
+        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetZoom(double value) => ZoomLevel = Math.Round(Math.Clamp(value, 0.5, 2.0), 2);
+    public void ZoomIn() => SetZoom(ZoomLevel + 0.15);
+    public void ZoomOut() => SetZoom(ZoomLevel - 0.15);
+    public void ResetZoom() { SetZoom(1.0); ViewResetRequested?.Invoke(this, EventArgs.Empty); }
+
+    public bool IsTierSelected(Guid id) => _selectedTierIds.Contains(id);
+    public void ToggleTierSelection(Guid id)
+    {
+        if (!_selectedTierIds.Add(id)) _selectedTierIds.Remove(id);
+        RaiseTierSelection();
+        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
+    }
+    public void SelectAllTiers() { foreach (var t in Tiers) _selectedTierIds.Add(t.Id); RaiseTierSelection(); LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty); }
+    public void ClearTierSelection() { _selectedTierIds.Clear(); RaiseTierSelection(); LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty); }
+    public async Task DeleteSelectedTiersAsync()
+    {
+        var ids = _selectedTierIds.ToList();
+        if (ids.Count == 0) return;
+        IsTierSelectionMode = false;
+        await MutateAsync(d => d.DeleteTiers(ids) > 0);
+    }
+    private void RaiseTierSelection()
+    {
+        foreach (var p in new[] { nameof(SupportsTierSelection), nameof(SelectedTierCount), nameof(HasSelectedTiers), nameof(SelectedTierSummaryText) })
+            OnPropertyChanged(p);
+    }
 
     public async Task LoadDocumentAsync(TierListDocument doc)
     {
@@ -142,7 +199,8 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         try
         {
             Document = doc; Document.NormalizeIntegrity(); _history.Clear(); SyncUndo();
-            Title = doc.Title; Description = doc.Description; Layout = doc.Layout; HasDocument = true;
+            IsTierSelectionMode = false;
+            Title = doc.Title; Description = doc.Description; Category = doc.Category; Layout = doc.Layout; HasDocument = true;
             ApplyAppearance(); await LoadIconAsync(); await RebuildAsync();
         }
         finally { _loading = false; }
@@ -150,16 +208,17 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 
     public void Clear()
     {
-        Document = null; Title = Description = ""; IconImage = null; HasIcon = false; HasDocument = false;
+        Document = null; Title = Description = Category = ""; IconImage = null; HasIcon = false; HasDocument = false;
+        IsTierSelectionMode = false; ZoomLevel = 1.0;
         Layout = TierListLayout.Classic; Tiers.Clear(); UnrankedItems.Clear(); ItemViewModels.Clear();
-        _history.Clear(); SyncUndo(); OnPropertyChanged(nameof(HasUnrankedItems)); LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
+        _history.Clear(); SyncUndo(); RaiseTierSelection(); OnPropertyChanged(nameof(HasUnrankedItems)); OnPropertyChanged(nameof(HasCustomSizedUnrankedItems)); LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
     }
 
     public void ApplyAppearance()
     {
         TierLabelWidth = _services.Config.Appearance.TierLabelWidth;
         ShowItemLabels = _services.Config.Appearance.ShowItemLabels;
-        TileDimension = _services.Config.GetTileSizeEnum() switch { TileSize.Compact => 68, TileSize.Large => 124, _ => 92 };
+        TileDimension = _services.Config.GetTileSizeEnum() switch { TileSize.Compact => 88, TileSize.Large => 164, _ => 124 };
         foreach (var t in Tiers) t.LabelWidth = TierLabelWidth;
         foreach (var i in ItemViewModels.Values) i.UpdateDisplayOptions(ShowItemLabels, TileDimension);
         LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
@@ -172,7 +231,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
     {
         if (Document is null || pop(Document.DeepClone()) is not { } snap) return;
         _loading = true;
-        try { Document = snap; Title = snap.Title; Description = snap.Description; Layout = snap.Layout; await LoadIconAsync(); await RebuildAsync(); }
+        try { Document = snap; Title = snap.Title; Description = snap.Description; Category = snap.Category; Layout = snap.Layout; await LoadIconAsync(); await RebuildAsync(); }
         finally { _loading = false; }
         SyncUndo(); ScheduleSave();
     }
@@ -192,7 +251,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
     {
         if (d.Layout == next) return false;
         _loading = true;
-        try { d.SwitchLayout(next); Layout = d.Layout; } finally { _loading = false; }
+        try { d.SwitchLayout(next); Layout = d.Layout; if (!LayoutMetadata.UsesTierRows(next)) IsTierSelectionMode = false; } finally { _loading = false; }
         return true;
     });
 
@@ -244,10 +303,29 @@ public sealed partial class TierListEditorViewModel : ObservableObject
     public Task ClearBracketSlotAsync(string key) => MutateAsync(d => d.ClearBracketSlot(key));
     public Task SetItemPositionAsync(Guid id, double x, double y) => MutateAsync(d => d.SetItemPosition(id, x, y));
 
-    public Task AddTextItemAsync(string label, string? notes = null) => MutateAsync(d =>
+    public Task SetItemCustomSizeAsync(Guid id, double? customSize) => MutateAsync(d =>
     {
-        if (string.IsNullOrWhiteSpace(label)) return false;
-        d.AddItem(new() { Label = label.Trim(), Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(), AccentColor = ColorHelperEx.MinimalPalette[d.Items.Count % ColorHelperEx.MinimalPalette.Length] });
+        if (!d.Items.TryGetValue(id, out var item)) return false;
+        double? next = customSize.HasValue ? Math.Round(Math.Clamp(customSize.Value, 48, 320)) : null;
+        if (item.CustomSize == next) return false;
+        item.CustomSize = next;
+        d.Touch();
+        return true;
+    });
+
+    public Task ResetUnrankedThumbnailSizesAsync() => MutateAsync(d =>
+    {
+        var changed = false;
+        foreach (var id in d.UnrankedItemIds)
+            if (d.Items.TryGetValue(id, out var item) && item.CustomSize.HasValue)
+            { item.CustomSize = null; changed = true; }
+        if (changed) d.Touch();
+        return changed;
+    });
+
+    public Task AddTextItemAsync(string? label, string? notes = null) => MutateAsync(d =>
+    {
+        d.AddItem(new() { Label = label?.Trim() ?? "", Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(), AccentColor = ColorHelperEx.MinimalPalette[d.Items.Count % ColorHelperEx.MinimalPalette.Length] });
         return true;
     });
 
@@ -272,8 +350,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             try
             {
                 var rec = await _services.AssetStore.ImportFileAsync(path);
-                var lbl = Path.GetFileNameWithoutExtension(rec.OriginalFileName);
-                var item = new TierItem { Label = string.IsNullOrWhiteSpace(lbl) ? rec.OriginalFileName : lbl, AssetId = rec.Id, AccentColor = ColorHelperEx.MinimalPalette[(Document.Items.Count + added) % ColorHelperEx.MinimalPalette.Length] };
+                var item = new TierItem { Label = "", AssetId = rec.Id, AccentColor = ColorHelperEx.MinimalPalette[(Document.Items.Count + added) % ColorHelperEx.MinimalPalette.Length] };
                 if (bracketSlot is not null) { Document.Items[item.Id] = item; Document.SetBracketSlot(bracketSlot, item.Id); break; }
                 if (pos is { } pt) { Document.Items[item.Id] = item; Document.SetItemPosition(item.Id, Math.Clamp(pt.X + added * 0.04, 0.04, 0.96), Math.Clamp(pt.Y + added * 0.03, 0.05, 0.95)); }
                 else Document.AddItem(item, tierId);
@@ -349,7 +426,10 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             Tiers.Add(rvm);
         }
         foreach (var id in Document.UnrankedItemIds) if (ItemViewModels.TryGetValue(id, out var ivm)) UnrankedItems.Add(ivm);
+        _selectedTierIds.IntersectWith(Tiers.Select(t => t.Id));
+        RaiseTierSelection();
         OnPropertyChanged(nameof(HasUnrankedItems));
+        OnPropertyChanged(nameof(HasCustomSizedUnrankedItems));
         LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
         await Task.WhenAll(tasks);
         LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);

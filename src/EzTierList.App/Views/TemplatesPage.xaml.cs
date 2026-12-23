@@ -20,7 +20,7 @@ public sealed partial class TemplatesPage : Page
     private void RenderCards()
     {
         _cardsGrid.ItemsSource = ViewModel.Templates.Select(c => LibraryCardBuilder.Build(c, 224,
-            async x => { if (x.TemplateModel is { } t && await Dialogs.ShowNewListAsync(XamlRoot, await App.Services.TemplateRepository.ListAsync(), t) is { } r && App.MainWindow is { } mw) await mw.OpenTemplateAsNewListAsync(t, r.Title, r.Description); },
+            async x => { if (x.TemplateModel is { } t && await Dialogs.ShowNewListAsync(XamlRoot, await App.Services.TemplateRepository.ListAsync(), t) is { } r && App.MainWindow is { } mw) await mw.OpenTemplateAsNewListAsync(t, r.Title, r.Description, r.Category); },
             async x => { if (x.TemplateModel is { } t && await Dialogs.ShowTemplateEditorAsync(XamlRoot, App.Services, t) is { } upd) await ViewModel.SaveAsync(upd); },
             async x => { if (x.TemplateModel is { } t) await ViewModel.DuplicateAsync(t); },
             async x => { if (x.TemplateModel is { } t && await App.Services.FilePicker.PickZipToSaveAsync($"{t.Name}-template") is { } f) await ViewModel.ExportAsync(t, f.Path); },

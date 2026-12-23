@@ -4,6 +4,7 @@ using EzTierList.App.Services;
 using EzTierList.Core.Models;
 using EzTierList.Core.Storage;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace EzTierList.App.ViewModels;
 
@@ -14,18 +15,42 @@ public sealed partial class TierListCardViewModel : ObservableObject
     public string Title => Summary.Title;
     public string Description => Summary.Description;
     public IReadOnlyList<TierDefinition> TiersPreview => Summary.TiersPreview;
-    public string MetaText => $"{Summary.TierCount} tiers · {Summary.ItemCount} item(s)";
+    public TierListLayout Layout => Summary.Layout;
+    public string LayoutBadge => LayoutMetadata.GetShortBadge(Summary.Layout);
+    public string MetaText =>
+        LayoutMetadata.UsesTierRows(Summary.Layout) || Summary.Layout == TierListLayout.AlignmentChart
+            ? $"{Summary.TierCount} tiers · {Summary.ItemCount} item(s)"
+            : $"{Summary.ItemCount} item(s)";
     public string UpdatedText => $"Updated {Summary.UpdatedAtUtc.LocalDateTime:MMM d, yyyy}";
+
+    [ObservableProperty]
+    public partial ImageSource? IconImage { get; set; }
+
+    public bool HasIcon => IconImage is not null;
+
+    partial void OnIconImageChanged(ImageSource? value) => OnPropertyChanged(nameof(HasIcon));
 
     public TierListCardViewModel(TierListSummary summary)
     {
         Summary = summary;
+    }
+
+    public async Task LoadIconAsync(AppServices services)
+    {
+        if (string.IsNullOrWhiteSpace(Summary.IconAssetId))
+        {
+            IconImage = null;
+            return;
+        }
+
+        IconImage = await services.AssetVisuals.GetThumbnailAsync(Summary.IconAssetId);
     }
 }
 
 public sealed partial class ListsWorkspaceViewModel : ObservableObject
 {
     private readonly AppServices _services;
+    private readonly Dictionary<Guid, TierListCardViewModel> _cardsById = [];
 
     public ObservableCollection<TierListSummary> Lists { get; } = [];
     public ObservableCollection<TierListCardViewModel> ListCards { get; } = [];
@@ -40,10 +65,21 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsGridView { get; set; }
 
+    [ObservableProperty]
+    public partial string SearchQuery { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial int SelectedSortIndex { get; set; }
+
+    public bool HasSearchFilter => !string.IsNullOrWhiteSpace(SearchQuery);
     public bool ShowGridView => !IsEmpty && IsGridView;
+    public bool ShowNoSearchMatches => ShowGridView && ListCards.Count == 0 && HasSearchFilter;
     public bool ShowEditorView => !IsEmpty && !IsGridView && Editor.HasDocument;
     public bool CanSwitchToEditor => !IsEmpty && Editor.HasDocument;
-    public string GridHeaderText => $"All Lists ({Lists.Count})";
+    public string GridHeaderText =>
+        HasSearchFilter
+            ? $"All Lists ({ListCards.Count} of {Lists.Count})"
+            : $"All Lists ({Lists.Count})";
 
     public ListsWorkspaceViewModel(AppServices services)
     {
@@ -61,28 +97,62 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
 
     partial void OnIsEmptyChanged(bool value) => RaiseViewModeProperties();
     partial void OnIsGridViewChanged(bool value) => RaiseViewModeProperties();
+    partial void OnSearchQueryChanged(string value) => ApplyFilterAndSort();
+    partial void OnSelectedSortIndexChanged(int value) => ApplyFilterAndSort();
+
+    public void ClearSearch() => SearchQuery = string.Empty;
 
     private void RaiseViewModeProperties()
     {
+        OnPropertyChanged(nameof(HasSearchFilter));
         OnPropertyChanged(nameof(ShowGridView));
+        OnPropertyChanged(nameof(ShowNoSearchMatches));
         OnPropertyChanged(nameof(ShowEditorView));
         OnPropertyChanged(nameof(CanSwitchToEditor));
         OnPropertyChanged(nameof(GridHeaderText));
+    }
+
+    private void ApplyFilterAndSort()
+    {
+        var sort = SelectedSortIndex is >= 0 and <= 4
+            ? (ListSortOrder)SelectedSortIndex
+            : ListSortOrder.RecentlyUpdated;
+
+        var ordered = LibraryQuery.FilterAndSortLists(Lists, SearchQuery, sort);
+
+        ListCards.Clear();
+        foreach (var summary in ordered)
+        {
+            if (!_cardsById.TryGetValue(summary.Id, out var card) || card.Summary != summary)
+            {
+                card = new TierListCardViewModel(summary);
+                _cardsById[summary.Id] = card;
+                _ = card.LoadIconAsync(_services);
+            }
+
+            ListCards.Add(card);
+        }
+
+        RaiseViewModeProperties();
     }
 
     public async Task LoadLibraryAsync(Guid? preferredListId = null, bool preserveCurrentSelection = false)
     {
         var summaries = await _services.TierListRepository.ListSummariesAsync();
         Lists.Clear();
-        ListCards.Clear();
+        _cardsById.Clear();
+        var iconTasks = new List<Task>();
         foreach (var s in summaries)
         {
             Lists.Add(s);
-            ListCards.Add(new TierListCardViewModel(s));
+            var card = new TierListCardViewModel(s);
+            _cardsById[s.Id] = card;
+            iconTasks.Add(card.LoadIconAsync(_services));
         }
 
         IsEmpty = Lists.Count == 0;
-        RaiseViewModeProperties();
+        ApplyFilterAndSort();
+        _ = Task.WhenAll(iconTasks);
 
         if (IsEmpty)
         {
@@ -139,21 +209,38 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         IsGridView = false;
     }
 
-    public async Task<TierListDocument> CreateBlankListAsync(string title)
+    public async Task<TierListDocument> CreateBlankListAsync(
+        string title,
+        string? description = null,
+        TierListLayout layout = TierListLayout.Classic)
     {
         var now = DateTimeOffset.UtcNow;
-        var doc = new TierListDocument
-        {
-            Title = string.IsNullOrWhiteSpace(title) ? "Untitled Tier List" : title.Trim(),
-            CreatedAtUtc = now,
-            UpdatedAtUtc = now,
-            Tiers = _services.Config.DefaultTiers.Select(d => new TierRow
+        var tiers = layout == TierListLayout.Classic
+            ? _services.Config.DefaultTiers.Select(d => new TierRow
             {
                 Id = Guid.NewGuid(),
                 Name = d.Name,
                 ColorHex = d.Color
             }).ToList()
+            : layout is TierListLayout.Bracket or TierListLayout.Spectrum or TierListLayout.QuadrantChart
+                ? []
+                : TierListDocument.CreateDefaultTiersForLayout(layout);
+
+        var doc = new TierListDocument
+        {
+            Title = string.IsNullOrWhiteSpace(title) ? "Untitled Tier List" : title.Trim(),
+            Description = description?.Trim() ?? string.Empty,
+            Layout = layout,
+            LayoutOptions = new LayoutOptions(),
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+            Tiers = tiers
         };
+
+        if (layout == TierListLayout.AlignmentChart)
+        {
+            doc.EnsureAlignmentDimensions();
+        }
 
         await _services.TierListRepository.SaveAsync(doc);
         await LoadLibraryAsync(doc.Id);
@@ -161,9 +248,13 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         return doc;
     }
 
-    public async Task<TierListDocument> CreateFromTemplateAsync(TierTemplate template, string title)
+    public async Task<TierListDocument> CreateFromTemplateAsync(TierTemplate template, string title, string? description = null)
     {
         var doc = template.CreateTierList(title);
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            doc.Description = description.Trim();
+        }
         await _services.TierListRepository.SaveAsync(doc);
         await LoadLibraryAsync(doc.Id);
         IsGridView = false;
@@ -348,7 +439,6 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         if (index >= 0)
         {
             Lists[index] = summary;
-            ListCards[index] = new TierListCardViewModel(summary);
             if (SelectedSummary?.Id == summary.Id)
             {
                 SelectedSummary = summary;
@@ -357,11 +447,14 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         else
         {
             Lists.Insert(0, summary);
-            ListCards.Insert(0, new TierListCardViewModel(summary));
             SelectedSummary = summary;
         }
 
+        var card = new TierListCardViewModel(summary);
+        _cardsById[summary.Id] = card;
+        _ = card.LoadIconAsync(_services);
+
         IsEmpty = Lists.Count == 0;
-        RaiseViewModeProperties();
+        ApplyFilterAndSort();
     }
 }

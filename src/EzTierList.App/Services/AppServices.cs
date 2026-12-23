@@ -102,6 +102,62 @@ public sealed class AppServices
         _ => ElementTheme.Default
     };
 
+    public void ApplyTheme(Microsoft.UI.Xaml.Controls.ContentDialog dialog)
+    {
+        dialog.RequestedTheme = GetRequestedTheme();
+    }
+
+    public void ApplyTheme(Microsoft.UI.Xaml.Controls.Flyout flyout)
+    {
+        var theme = GetRequestedTheme();
+        if (flyout.Content is FrameworkElement fe)
+        {
+            fe.RequestedTheme = theme;
+        }
+
+        flyout.Opening += (_, _) =>
+        {
+            var current = GetRequestedTheme();
+            if (flyout.Content is FrameworkElement content)
+            {
+                content.RequestedTheme = current;
+            }
+        };
+
+        flyout.Opened += (_, _) =>
+        {
+            if (flyout.Content is FrameworkElement content &&
+                Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(content) is FrameworkElement presenter)
+            {
+                presenter.RequestedTheme = GetRequestedTheme();
+            }
+        };
+    }
+
+    public void ApplyTheme(Microsoft.UI.Xaml.Controls.MenuFlyout flyout)
+    {
+        flyout.Opening += (_, _) =>
+        {
+            var theme = GetRequestedTheme();
+            foreach (var item in flyout.Items)
+            {
+                item.RequestedTheme = theme;
+            }
+        };
+
+        flyout.Opened += (_, _) =>
+        {
+            var theme = GetRequestedTheme();
+            var first = flyout.Items.FirstOrDefault();
+            if (first is not null &&
+                Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(first) is FrameworkElement panel &&
+                Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(panel) is FrameworkElement presenter)
+            {
+                presenter.RequestedTheme = theme;
+            }
+        };
+    }
+
     private void RebuildStorageServices()
     {
         DataDirectory = ConfigService.ResolveDataDirectory(Config);

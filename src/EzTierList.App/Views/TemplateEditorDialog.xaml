@@ -9,6 +9,40 @@
 
     <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="14" MinWidth="460" Padding="0,0,8,0">
+            <!-- Template icon picker -->
+            <StackPanel Spacing="6">
+                <TextBlock Text="Icon (optional)" FontWeight="SemiBold" FontSize="12" />
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border
+                        Grid.Column="0"
+                        Width="48"
+                        Height="48"
+                        CornerRadius="8"
+                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                        <Grid>
+                            <FontIcon x:Name="IconPlaceholder" Glyph="&#xE8F1;" FontSize="18" Opacity="0.6" />
+                            <Image x:Name="IconPreview" Stretch="UniformToFill" />
+                        </Grid>
+                    </Border>
+                    <TextBlock
+                        x:Name="IconFileText"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        TextTrimming="CharacterEllipsis"
+                        Opacity="0.8" />
+                    <Button Grid.Column="2" Content="Choose..." VerticalAlignment="Center" Click="OnChooseIconClick" />
+                    <Button Grid.Column="3" Content="Clear" VerticalAlignment="Center" Click="OnClearIconClick" />
+                </Grid>
+            </StackPanel>
+
             <TextBox
                 x:Name="NameBox"
                 Header="Template Name"
@@ -19,8 +53,26 @@
                 Header="Description (optional)"
                 PlaceholderText="Optional notes about this template" />
 
+            <!-- Layout selector + contextual options -->
+            <ComboBox
+                x:Name="LayoutCombo"
+                Header="Layout"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnLayoutSelectionChanged">
+                <ComboBoxItem Content="Classic" />
+                <ComboBoxItem Content="Pyramid" />
+                <ComboBoxItem Content="Grid" />
+                <ComboBoxItem Content="Ranked List" />
+                <ComboBoxItem Content="Alignment Chart" />
+                <ComboBoxItem Content="Bracket" />
+                <ComboBoxItem Content="Spectrum" />
+                <ComboBoxItem Content="Quadrant Chart" />
+            </ComboBox>
+
+            <StackPanel x:Name="LayoutOptionsPanel" Spacing="8" Visibility="Collapsed" />
+
             <!-- Tiers section -->
-            <StackPanel Spacing="8">
+            <StackPanel x:Name="TiersSection" Spacing="8">
                 <Grid>
                     <TextBlock Text="Tiers" FontWeight="SemiBold" VerticalAlignment="Center" />
                     <Button

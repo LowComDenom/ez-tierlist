@@ -54,6 +54,7 @@ public sealed class BundleArchiveServiceTests : IDisposable
         {
             Title = "Portable Tier List",
             Description = "Testing full zip round trip",
+            IconAssetId = imgRec.Id,
             Tiers = [tierS, tierA]
         };
         original.AddItem(new TierItem { Label = "Image Item", AssetId = imgRec.Id }, tierS.Id);
@@ -88,10 +89,13 @@ public sealed class BundleArchiveServiceTests : IDisposable
         var importedFileItem = imported.Items[imported.Tiers[1].ItemIds[0]];
         var importedDocPath = targetStore.GetAssetFilePath(importedFileItem.AssetId);
         var importedCoverPath = targetStore.GetAssetFilePath(importedFileItem.CoverAssetId);
+        var importedIconPath = targetStore.GetAssetFilePath(imported.IconAssetId);
         Assert.NotNull(importedDocPath);
         Assert.NotNull(importedCoverPath);
+        Assert.NotNull(importedIconPath);
         Assert.Equal(docBytes, await File.ReadAllBytesAsync(importedDocPath!));
         Assert.Equal(imgBytes, await File.ReadAllBytesAsync(importedCoverPath!));
+        Assert.Equal(imgBytes, await File.ReadAllBytesAsync(importedIconPath!));
     }
 
     [Fact]
@@ -109,6 +113,7 @@ public sealed class BundleArchiveServiceTests : IDisposable
         {
             Name = "Starter Kit",
             Description = "Reusable kit",
+            IconAssetId = rec.Id,
             Tiers = [new TierDefinition { Name = "S", Color = "#E06C75" }],
             StarterItems = [new TierItem { Label = "Starter 1", AssetId = rec.Id }]
         };
@@ -126,8 +131,11 @@ public sealed class BundleArchiveServiceTests : IDisposable
         Assert.Equal("Starter Kit", result.Template.Name);
         Assert.Single(result.Template.StarterItems);
         var importedPath = targetStore.GetAssetFilePath(result.Template.StarterItems[0].AssetId);
+        var importedTemplateIconPath = targetStore.GetAssetFilePath(result.Template.IconAssetId);
         Assert.NotNull(importedPath);
+        Assert.NotNull(importedTemplateIconPath);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(importedPath!));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(importedTemplateIconPath!));
     }
 
     [Fact]

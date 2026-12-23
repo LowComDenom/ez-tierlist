@@ -1,0 +1,9 @@
+<UserControl
+    x:Class="EzTierList.App.Views.Layouts.AlignmentChartLayoutView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="0,0,4,0">
+        <Grid x:Name="MatrixGrid" ColumnSpacing="6" RowSpacing="6" />
+    </ScrollViewer>
+</UserControl>

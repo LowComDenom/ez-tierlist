@@ -6,8 +6,9 @@
     xmlns:models="using:EzTierList.Core.Models"
     Background="Transparent">
 
-    <Grid Padding="24,18,24,24" RowSpacing="16">
+    <Grid Padding="24,18,24,24" RowSpacing="14">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
@@ -22,18 +23,54 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="Restore Built-in" Click="OnRestoreBuiltInClick" />
                 <Button Content="Import .zip" Click="OnImportClick" />
                 <Button Style="{StaticResource AccentButtonStyle}" Content="+ New Template" Click="OnNewTemplateClick" />
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1">
+        <!-- Search & sort toolbar -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+            <TextBox
+                Width="280"
+                PlaceholderText="Search templates, layouts, or tiers..."
+                Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <Button
+                Content="Clear"
+                Visibility="{x:Bind ViewModel.HasSearchFilter, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                Click="OnClearSearchClick" />
+            <ComboBox
+                Width="176"
+                ToolTipService.ToolTip="Sort templates"
+                SelectedIndex="{x:Bind ViewModel.SelectedSortIndex, Mode=TwoWay}">
+                <ComboBoxItem Content="Recently updated" />
+                <ComboBoxItem Content="Name (A–Z)" />
+                <ComboBoxItem Content="Name (Z–A)" />
+                <ComboBoxItem Content="Layout" />
+                <ComboBoxItem Content="Most starter items" />
+            </ComboBox>
+        </StackPanel>
+
+        <Grid Grid.Row="2">
             <TextBlock
                 Text="No templates yet. Create one or import a .zip bundle."
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Opacity="0.6"
                 Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+
+            <StackPanel
+                Spacing="10"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Visibility="{x:Bind ViewModel.ShowNoSearchMatches, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock
+                    Text="No templates match your search."
+                    FontSize="14"
+                    Opacity="0.68"
+                    HorizontalAlignment="Center" />
+                <Button Content="Clear search" HorizontalAlignment="Center" Click="OnClearSearchClick" />
+            </StackPanel>
 
             <GridView
                 ItemsSource="{x:Bind ViewModel.Templates, Mode=OneWay}"
@@ -51,8 +88,8 @@
                 <GridView.ItemTemplate>
                     <DataTemplate x:DataType="vm:TemplateCardViewModel">
                         <Border
-                            Width="300"
-                            Height="204"
+                            Width="336"
+                            Height="224"
                             Style="{StaticResource EzCardBorderStyle}"
                             Padding="14">
                             <Grid RowSpacing="10">
@@ -62,61 +99,101 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
-                                <!-- Tier color strip preview -->
-                                <ScrollViewer
-                                    Grid.Row="0"
-                                    HorizontalScrollMode="Auto"
-                                    HorizontalScrollBarVisibility="Hidden"
-                                    VerticalScrollMode="Disabled"
-                                    VerticalScrollBarVisibility="Disabled">
-                                    <ItemsControl ItemsSource="{x:Bind Tiers}">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" Spacing="3" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="models:TierDefinition">
-                                                <Border
-                                                    Height="22"
-                                                    MinWidth="28"
-                                                    Padding="6,0"
-                                                    CornerRadius="4"
-                                                    Background="{x:Bind Color, Converter={StaticResource HexToBrush}}">
-                                                    <TextBlock
-                                                        Text="{x:Bind Name}"
-                                                        FontSize="11"
-                                                        FontWeight="SemiBold"
-                                                        Foreground="{x:Bind Color, Converter={StaticResource HexToContrastBrush}}"
-                                                        HorizontalAlignment="Center"
-                                                        VerticalAlignment="Center" />
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
+                                <!-- Tier color strip preview + layout badge -->
+                                <Grid Grid.Row="0" ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
 
-                                <StackPanel Grid.Row="1" Spacing="2">
-                                    <TextBlock
-                                        Text="{x:Bind Name}"
-                                        FontSize="15"
-                                        FontWeight="SemiBold"
-                                        TextTrimming="CharacterEllipsis" />
-                                    <TextBlock
-                                        Text="{x:Bind Description}"
-                                        FontSize="12"
-                                        Opacity="0.72"
-                                        TextWrapping="Wrap"
-                                        MaxLines="2"
-                                        TextTrimming="CharacterEllipsis"
-                                        ToolTipService.ToolTip="{x:Bind Description}"
-                                        Visibility="{x:Bind Description, Converter={StaticResource NotEmptyStringToVisibility}}" />
-                                    <TextBlock
-                                        Text="{x:Bind MetaText}"
-                                        FontSize="11"
-                                        Opacity="0.58"
-                                        Margin="0,2,0,0" />
-                                </StackPanel>
+                                    <ScrollViewer
+                                        Grid.Column="0"
+                                        HorizontalScrollMode="Auto"
+                                        HorizontalScrollBarVisibility="Hidden"
+                                        VerticalScrollMode="Disabled"
+                                        VerticalScrollBarVisibility="Disabled">
+                                        <ItemsControl ItemsSource="{x:Bind Tiers}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" Spacing="3" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="models:TierDefinition">
+                                                    <Border
+                                                        Height="22"
+                                                        MinWidth="28"
+                                                        Padding="6,0"
+                                                        CornerRadius="4"
+                                                        Background="{x:Bind Color, Converter={StaticResource HexToBrush}}">
+                                                        <TextBlock
+                                                            Text="{x:Bind Name}"
+                                                            FontSize="11"
+                                                            FontWeight="SemiBold"
+                                                            Foreground="{x:Bind Color, Converter={StaticResource HexToContrastBrush}}"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center" />
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+
+                                    <Border
+                                        Grid.Column="1"
+                                        Padding="7,2"
+                                        CornerRadius="4"
+                                        VerticalAlignment="Center"
+                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1">
+                                        <TextBlock Text="{x:Bind LayoutBadge}" FontSize="10" FontWeight="SemiBold" Opacity="0.82" />
+                                    </Border>
+                                </Grid>
+
+                                <Grid Grid.Row="1" ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border
+                                        Grid.Column="0"
+                                        Width="76"
+                                        Height="76"
+                                        CornerRadius="10"
+                                        VerticalAlignment="Center"
+                                        Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                        <Image
+                                            Source="{x:Bind IconImage, Mode=OneWay}"
+                                            Stretch="UniformToFill" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock
+                                            Text="{x:Bind Name}"
+                                            FontSize="15"
+                                            FontWeight="SemiBold"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock
+                                            Text="{x:Bind Description}"
+                                            FontSize="12"
+                                            Opacity="0.72"
+                                            TextWrapping="Wrap"
+                                            MaxLines="2"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTipService.ToolTip="{x:Bind Description}"
+                                            Visibility="{x:Bind Description, Converter={StaticResource NotEmptyStringToVisibility}}" />
+                                        <TextBlock
+                                            Text="{x:Bind MetaText}"
+                                            FontSize="11"
+                                            Opacity="0.58"
+                                            Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Grid>
 
                                 <Grid Grid.Row="2" ColumnSpacing="6">
                                     <Grid.ColumnDefinitions>

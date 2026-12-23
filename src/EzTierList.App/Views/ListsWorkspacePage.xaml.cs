@@ -62,6 +62,8 @@ public sealed partial class ListsWorkspacePage : Page
         ViewModel.IsGridView = false;
     }
 
+    private void OnClearSearchClick(object sender, RoutedEventArgs e) => ViewModel.ClearSearch();
+
     private async void OnListSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSelectionChange || ListSwitcherCombo.SelectedItem is not TierListSummary summary)
@@ -165,11 +167,11 @@ public sealed partial class ListsWorkspacePage : Page
         {
             if (dialog.SelectedTemplate is not null)
             {
-                await ViewModel.CreateFromTemplateAsync(dialog.SelectedTemplate, dialog.ListTitle);
+                await ViewModel.CreateFromTemplateAsync(dialog.SelectedTemplate, dialog.ListTitle, dialog.ListDescription);
             }
             else
             {
-                await ViewModel.CreateBlankListAsync(dialog.ListTitle);
+                await ViewModel.CreateBlankListAsync(dialog.ListTitle, dialog.ListDescription, dialog.SelectedBlankLayout);
             }
         }
         finally
@@ -283,6 +285,7 @@ public sealed partial class ListsWorkspacePage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = XamlRoot
         };
+        App.Services.ApplyTheme(confirm);
 
         return await confirm.ShowAsync() == ContentDialogResult.Primary;
     }

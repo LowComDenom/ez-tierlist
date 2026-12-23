@@ -68,9 +68,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public async Task OpenTemplateAsNewListAsync(TierTemplate template, string title)
+    public async Task OpenTemplateAsNewListAsync(TierTemplate template, string title, string? description = null)
     {
         var doc = template.CreateTierList(title);
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            doc.Description = description.Trim();
+        }
         await _services.TierListRepository.SaveAsync(doc);
         OpenListInWorkspace(doc.Id);
     }
@@ -84,7 +88,39 @@ public sealed partial class MainWindow : Window
 
     private void ApplyTheme()
     {
-        RootGrid.RequestedTheme = _services.GetRequestedTheme();
+        var theme = _services.GetRequestedTheme();
+        RootGrid.RequestedTheme = theme;
+
+        if (_appWindow?.TitleBar is { } titleBar)
+        {
+            switch (theme)
+            {
+                case ElementTheme.Dark:
+                    titleBar.ButtonForegroundColor = Colors.White;
+                    titleBar.ButtonHoverForegroundColor = Colors.White;
+                    titleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 255, 255, 255);
+                    titleBar.ButtonPressedForegroundColor = Colors.White;
+                    titleBar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(40, 255, 255, 255);
+                    titleBar.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(140, 255, 255, 255);
+                    break;
+                case ElementTheme.Light:
+                    titleBar.ButtonForegroundColor = Colors.Black;
+                    titleBar.ButtonHoverForegroundColor = Colors.Black;
+                    titleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(20, 0, 0, 0);
+                    titleBar.ButtonPressedForegroundColor = Colors.Black;
+                    titleBar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(36, 0, 0, 0);
+                    titleBar.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(120, 0, 0, 0);
+                    break;
+                default:
+                    titleBar.ButtonForegroundColor = null;
+                    titleBar.ButtonHoverForegroundColor = null;
+                    titleBar.ButtonHoverBackgroundColor = null;
+                    titleBar.ButtonPressedForegroundColor = null;
+                    titleBar.ButtonPressedBackgroundColor = null;
+                    titleBar.ButtonInactiveForegroundColor = null;
+                    break;
+            }
+        }
     }
 
     private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

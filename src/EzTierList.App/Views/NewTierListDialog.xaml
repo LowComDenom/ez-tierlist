@@ -14,11 +14,34 @@
             PlaceholderText="e.g. Favorite Indie Games"
             Text="Untitled Tier List" />
 
+        <TextBox
+            x:Name="DescriptionBox"
+            Header="Description (optional)"
+            PlaceholderText="Optional description (leave blank to inherit template description)"
+            AcceptsReturn="True"
+            TextWrapping="Wrap"
+            Height="64" />
+
         <ComboBox
             x:Name="TemplateCombo"
             Header="Start from"
             HorizontalAlignment="Stretch"
             DisplayMemberPath="DisplayName" />
+
+        <ComboBox
+            x:Name="BlankLayoutCombo"
+            Header="Layout"
+            HorizontalAlignment="Stretch"
+            SelectedIndex="0">
+            <ComboBoxItem Content="Classic" />
+            <ComboBoxItem Content="Pyramid" />
+            <ComboBoxItem Content="Grid" />
+            <ComboBoxItem Content="Ranked List" />
+            <ComboBoxItem Content="Alignment Chart" />
+            <ComboBoxItem Content="Bracket" />
+            <ComboBoxItem Content="Spectrum" />
+            <ComboBoxItem Content="Quadrant Chart" />
+        </ComboBox>
 
         <TextBlock
             x:Name="TemplateHintText"

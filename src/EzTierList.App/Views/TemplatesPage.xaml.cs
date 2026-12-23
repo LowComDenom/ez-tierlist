@@ -36,7 +36,7 @@ public sealed partial class TemplatesPage : Page
         var dialog = new NewTierListDialog(templates, template) { XamlRoot = XamlRoot };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && App.MainWindow is not null)
         {
-            await App.MainWindow.OpenTemplateAsNewListAsync(template, dialog.ListTitle);
+            await App.MainWindow.OpenTemplateAsNewListAsync(template, dialog.ListTitle, dialog.ListDescription);
         }
     }
 
@@ -94,6 +94,7 @@ public sealed partial class TemplatesPage : Page
                 DefaultButton = ContentDialogButton.Close,
                 XamlRoot = XamlRoot
             };
+            App.Services.ApplyTheme(confirm);
             if (await confirm.ShowAsync() != ContentDialogResult.Primary)
             {
                 return;
@@ -111,4 +112,9 @@ public sealed partial class TemplatesPage : Page
             await ViewModel.ImportBundleAsync(file.Path);
         }
     }
+
+    private async void OnRestoreBuiltInClick(object sender, RoutedEventArgs e) =>
+        await ViewModel.RestoreBuiltInTemplatesAsync();
+
+    private void OnClearSearchClick(object sender, RoutedEventArgs e) => ViewModel.ClearSearch();
 }

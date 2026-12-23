@@ -187,6 +187,7 @@ public sealed class BundleArchiveService
             importedDoc.Id = Guid.NewGuid();
             importedDoc.CreatedAtUtc = now;
             importedDoc.UpdatedAtUtc = now;
+            importedDoc.IconAssetId = RemapSingleAssetId(importedDoc.IconAssetId, idRemap, warnings, $"Tier list '{importedDoc.Title}' icon");
 
             foreach (var item in importedDoc.Items.Values)
             {
@@ -214,6 +215,7 @@ public sealed class BundleArchiveService
             var importedTemplate = manifest.Template.DeepClone(newId: true);
             importedTemplate.CreatedAtUtc = now;
             importedTemplate.UpdatedAtUtc = now;
+            importedTemplate.IconAssetId = RemapSingleAssetId(importedTemplate.IconAssetId, idRemap, warnings, $"Template '{importedTemplate.Name}' icon");
 
             foreach (var item in importedTemplate.StarterItems)
             {
@@ -307,6 +309,31 @@ public sealed class BundleArchiveService
 
             throw;
         }
+    }
+
+    private string? RemapSingleAssetId(
+        string? assetId,
+        Dictionary<string, string> idRemap,
+        List<string> warnings,
+        string contextLabel)
+    {
+        if (string.IsNullOrWhiteSpace(assetId))
+        {
+            return null;
+        }
+
+        if (idRemap.TryGetValue(assetId, out var mappedId))
+        {
+            return mappedId;
+        }
+
+        if (_assetStore.GetAssetFilePath(assetId) is null)
+        {
+            warnings.Add($"{contextLabel} references missing asset '{assetId}'.");
+            return null;
+        }
+
+        return assetId;
     }
 
     private void RemapItemAssets(

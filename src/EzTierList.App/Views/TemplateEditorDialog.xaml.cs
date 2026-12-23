@@ -9,6 +9,7 @@ public sealed partial class TemplateEditorDialog : ContentDialog
 {
     private readonly AppServices _services;
     private readonly TierTemplate _workingCopy;
+    private bool _initializing = true;
 
     public TierTemplate ResultTemplate => BuildResult();
 
@@ -16,6 +17,7 @@ public sealed partial class TemplateEditorDialog : ContentDialog
     {
         _services = services;
         InitializeComponent();
+        _services.ApplyTheme(this);
 
         if (existing is not null)
         {
@@ -34,18 +36,197 @@ public sealed partial class TemplateEditorDialog : ContentDialog
 
         NameBox.Text = _workingCopy.Name;
         DescriptionBox.Text = _workingCopy.Description;
+        _workingCopy.LayoutOptions ??= new LayoutOptions();
+        LayoutCombo.SelectedIndex = (int)_workingCopy.Layout;
+        _initializing = false;
 
+        _ = RefreshIconPreviewAsync();
+        RebuildLayoutOptionsPanel();
         RebuildTierRows();
         RebuildStarterItemRows();
+    }
+
+    private void OnLayoutSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || LayoutCombo.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        _workingCopy.Layout = LayoutMetadata.All[LayoutCombo.SelectedIndex];
+        if (LayoutMetadata.UsesTierRows(_workingCopy.Layout) && _workingCopy.Tiers.Count == 0)
+        {
+            _workingCopy.Tiers = TierListDocument
+                .CreateDefaultTiersForLayout(_workingCopy.Layout)
+                .Select(t => new TierDefinition { Name = t.Name, Color = t.ColorHex })
+                .ToList();
+            RebuildTierRows();
+        }
+
+        RebuildLayoutOptionsPanel();
+    }
+
+    private void RebuildLayoutOptionsPanel()
+    {
+        LayoutOptionsPanel.Children.Clear();
+        var opts = _workingCopy.LayoutOptions ??= new LayoutOptions();
+
+        var showTiers = LayoutMetadata.UsesTierRows(_workingCopy.Layout);
+        TiersSection.Visibility = showTiers ? Visibility.Visible : Visibility.Collapsed;
+
+        switch (_workingCopy.Layout)
+        {
+            case TierListLayout.Grid:
+            {
+                var combo = new ComboBox { Header = "Grid columns", HorizontalAlignment = HorizontalAlignment.Stretch };
+                combo.Items.Add(new ComboBoxItem { Content = "2 columns", Tag = 2 });
+                combo.Items.Add(new ComboBoxItem { Content = "3 columns", Tag = 3 });
+                combo.Items.Add(new ComboBoxItem { Content = "4 columns", Tag = 4 });
+                combo.SelectedIndex = Math.Clamp(opts.GridColumns - 2, 0, 2);
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (combo.SelectedItem is ComboBoxItem { Tag: int c }) opts.GridColumns = c;
+                };
+                LayoutOptionsPanel.Children.Add(combo);
+                break;
+            }
+            case TierListLayout.AlignmentChart:
+            {
+                var colsBox = new TextBox
+                {
+                    Header = "Column headers (comma-separated)",
+                    Text = string.Join(", ", opts.AlignmentColumns)
+                };
+                colsBox.TextChanged += (_, _) =>
+                {
+                    opts.AlignmentColumns = colsBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+                };
+                var rowsBox = new TextBox
+                {
+                    Header = "Row headers (comma-separated)",
+                    Text = string.Join(", ", opts.AlignmentRows)
+                };
+                rowsBox.TextChanged += (_, _) =>
+                {
+                    opts.AlignmentRows = rowsBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+                };
+                LayoutOptionsPanel.Children.Add(colsBox);
+                LayoutOptionsPanel.Children.Add(rowsBox);
+                break;
+            }
+            case TierListLayout.Bracket:
+            {
+                var combo = new ComboBox { Header = "Bracket size", HorizontalAlignment = HorizontalAlignment.Stretch };
+                combo.Items.Add(new ComboBoxItem { Content = "4 entrants", Tag = 4 });
+                combo.Items.Add(new ComboBoxItem { Content = "8 entrants", Tag = 8 });
+                combo.Items.Add(new ComboBoxItem { Content = "16 entrants", Tag = 16 });
+                combo.SelectedIndex = opts.BracketSize switch { <= 4 => 0, <= 8 => 1, _ => 2 };
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (combo.SelectedItem is ComboBoxItem { Tag: int sz }) opts.BracketSize = sz;
+                };
+                LayoutOptionsPanel.Children.Add(combo);
+                break;
+            }
+            case TierListLayout.Spectrum:
+            {
+                var leftBox = new TextBox { Header = "Left label", Text = opts.SpectrumLeftLabel };
+                leftBox.TextChanged += (_, _) => opts.SpectrumLeftLabel = leftBox.Text;
+                var rightBox = new TextBox { Header = "Right label", Text = opts.SpectrumRightLabel };
+                rightBox.TextChanged += (_, _) => opts.SpectrumRightLabel = rightBox.Text;
+                LayoutOptionsPanel.Children.Add(leftBox);
+                LayoutOptionsPanel.Children.Add(rightBox);
+                break;
+            }
+            case TierListLayout.QuadrantChart:
+            {
+                var topBox = new TextBox { Header = "Top axis label", Text = opts.QuadrantTopLabel };
+                topBox.TextChanged += (_, _) => opts.QuadrantTopLabel = topBox.Text;
+                var bottomBox = new TextBox { Header = "Bottom axis label", Text = opts.QuadrantBottomLabel };
+                bottomBox.TextChanged += (_, _) => opts.QuadrantBottomLabel = bottomBox.Text;
+                var leftBox = new TextBox { Header = "Left axis label", Text = opts.QuadrantLeftLabel };
+                leftBox.TextChanged += (_, _) => opts.QuadrantLeftLabel = leftBox.Text;
+                var rightBox = new TextBox { Header = "Right axis label", Text = opts.QuadrantRightLabel };
+                rightBox.TextChanged += (_, _) => opts.QuadrantRightLabel = rightBox.Text;
+                var cornersBox = new TextBox
+                {
+                    Header = "Corner labels (TL, TR, BL, BR)",
+                    Text = string.Join(", ", opts.QuadrantCornerLabels)
+                };
+                cornersBox.TextChanged += (_, _) =>
+                {
+                    opts.QuadrantCornerLabels = cornersBox.Text.Split(',', StringSplitOptions.TrimEntries).ToList();
+                };
+                LayoutOptionsPanel.Children.Add(topBox);
+                LayoutOptionsPanel.Children.Add(bottomBox);
+                LayoutOptionsPanel.Children.Add(leftBox);
+                LayoutOptionsPanel.Children.Add(rightBox);
+                LayoutOptionsPanel.Children.Add(cornersBox);
+                break;
+            }
+        }
+
+        LayoutOptionsPanel.Visibility = LayoutOptionsPanel.Children.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async Task RefreshIconPreviewAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_workingCopy.IconAssetId))
+        {
+            IconPreview.Source = null;
+            IconPlaceholder.Visibility = Visibility.Visible;
+            IconFileText.Text = "No custom icon";
+            return;
+        }
+
+        var record = _services.AssetStore.TryGetRecord(_workingCopy.IconAssetId);
+        var image = await _services.AssetVisuals.GetThumbnailAsync(_workingCopy.IconAssetId);
+        IconPreview.Source = image;
+        IconPlaceholder.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
+        IconFileText.Text = record?.OriginalFileName ?? "Custom icon";
+    }
+
+    private async void OnChooseIconClick(object sender, RoutedEventArgs e)
+    {
+        var file = await _services.FilePicker.PickImageAsync();
+        if (file is null)
+        {
+            return;
+        }
+
+        var record = await _services.AssetStore.ImportFileAsync(file.Path);
+        _workingCopy.IconAssetId = record.Id;
+        await RefreshIconPreviewAsync();
+    }
+
+    private async void OnClearIconClick(object sender, RoutedEventArgs e)
+    {
+        _workingCopy.IconAssetId = null;
+        await RefreshIconPreviewAsync();
     }
 
     private TierTemplate BuildResult()
     {
         _workingCopy.Name = string.IsNullOrWhiteSpace(NameBox.Text) ? "Untitled Template" : NameBox.Text.Trim();
         _workingCopy.Description = DescriptionBox.Text.Trim();
+        _workingCopy.LayoutOptions ??= new LayoutOptions();
+        _workingCopy.LayoutOptions.Normalize();
         _workingCopy.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
-        if (_workingCopy.Tiers.Count == 0)
+        if (_workingCopy.Layout == TierListLayout.AlignmentChart)
+        {
+            var opts = _workingCopy.LayoutOptions;
+            var needed = opts.AlignmentRows.Count * opts.AlignmentColumns.Count;
+            if (_workingCopy.Tiers.Count != needed)
+            {
+                var tempDoc = new TierListDocument { Layout = TierListLayout.AlignmentChart, LayoutOptions = opts.Clone() };
+                tempDoc.EnsureAlignmentDimensions();
+                _workingCopy.Tiers = tempDoc.Tiers.Select(t => new TierDefinition { Name = t.Name, Color = t.ColorHex }).ToList();
+            }
+        }
+        else if (LayoutMetadata.UsesTierRows(_workingCopy.Layout) && _workingCopy.Tiers.Count == 0)
         {
             _workingCopy.Tiers.Add(new TierDefinition { Name = "S", Color = "#E06C75" });
         }
@@ -91,7 +272,9 @@ public sealed partial class TemplateEditorDialog : ContentDialog
                 tier.Color = ColorHelperEx.ToHex(args.NewColor);
                 colorBtn.Background = ColorHelperEx.ToBrush(tier.Color);
             };
-            colorBtn.Flyout = new Flyout { Content = picker };
+            var colorFlyout = new Flyout { Content = picker };
+            _services.ApplyTheme(colorFlyout);
+            colorBtn.Flyout = colorFlyout;
             Grid.SetColumn(colorBtn, 0);
 
             var nameBox = new TextBox
@@ -180,8 +363,7 @@ public sealed partial class TemplateEditorDialog : ContentDialog
             var badge = new Border
             {
                 Padding = new Thickness(6, 2, 6, 2),
-                CornerRadius = new CornerRadius(4),
-                Background = Application.Current.Resources["CardBackgroundFillColorSecondaryBrush"] as Microsoft.UI.Xaml.Media.Brush,
+                Style = Application.Current.Resources["EzSmallBadgeBorderStyle"] as Style,
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock { Text = string.IsNullOrWhiteSpace(badgeText) ? "FILE" : badgeText, FontSize = 11, Opacity = 0.8 }
             };

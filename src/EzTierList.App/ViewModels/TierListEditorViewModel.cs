@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using EzTierList.App.Services;
 using EzTierList.Core.Models;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace EzTierList.App.ViewModels;
 
@@ -19,12 +20,22 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 
     public ObservableCollection<TierRowViewModel> Tiers { get; } = [];
     public ObservableCollection<TierItemViewModel> UnrankedItems { get; } = [];
+    public Dictionary<Guid, TierItemViewModel> ItemViewModels { get; } = [];
 
     [ObservableProperty]
     public partial string Title { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string Description { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial ImageSource? IconImage { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasIcon { get; set; }
+
+    [ObservableProperty]
+    public partial TierListLayout Layout { get; set; } = TierListLayout.Classic;
 
     [ObservableProperty]
     public partial bool HasDocument { get; set; }
@@ -47,7 +58,44 @@ public sealed partial class TierListEditorViewModel : ObservableObject
     public bool HasUnrankedItems => UnrankedItems.Count > 0;
     public int TotalItemCount => Document?.Items.Count ?? 0;
 
+    public bool IsClassicLayout => Layout == TierListLayout.Classic;
+    public bool IsPyramidLayout => Layout == TierListLayout.Pyramid;
+    public bool IsGridLayout => Layout == TierListLayout.Grid;
+    public bool IsRankedListLayout => Layout == TierListLayout.RankedList;
+    public bool IsAlignmentChartLayout => Layout == TierListLayout.AlignmentChart;
+    public bool IsBracketLayout => Layout == TierListLayout.Bracket;
+    public bool IsSpectrumLayout => Layout == TierListLayout.Spectrum;
+    public bool IsQuadrantChartLayout => Layout == TierListLayout.QuadrantChart;
+
+    public bool SupportsAddTier => LayoutMetadata.UsesTierRows(Layout);
+    public string AddTierButtonLabel => Layout == TierListLayout.RankedList ? "+ Rank" : "+ Tier";
+    public bool SupportsLayoutOptions => Layout is
+        TierListLayout.Grid or
+        TierListLayout.AlignmentChart or
+        TierListLayout.Bracket or
+        TierListLayout.Spectrum or
+        TierListLayout.QuadrantChart;
+
+    public int SelectedLayoutIndex
+    {
+        get => (int)Layout;
+        set
+        {
+            if (value < 0 || value >= LayoutMetadata.All.Count)
+            {
+                return;
+            }
+
+            var target = LayoutMetadata.All[value];
+            if (target != Layout && !_isLoading)
+            {
+                _ = SwitchLayoutAsync(target);
+            }
+        }
+    }
+
     public event EventHandler<TierListSummary>? DocumentSaved;
+    public event EventHandler? LayoutSurfaceInvalidated;
 
     public TierListEditorViewModel(AppServices services)
     {
@@ -56,19 +104,38 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         _services.ConfigChanged += (_, _) => ApplyAppearanceFromConfig();
     }
 
+    partial void OnLayoutChanged(TierListLayout value)
+    {
+        OnPropertyChanged(nameof(IsClassicLayout));
+        OnPropertyChanged(nameof(IsPyramidLayout));
+        OnPropertyChanged(nameof(IsGridLayout));
+        OnPropertyChanged(nameof(IsRankedListLayout));
+        OnPropertyChanged(nameof(IsAlignmentChartLayout));
+        OnPropertyChanged(nameof(IsBracketLayout));
+        OnPropertyChanged(nameof(IsSpectrumLayout));
+        OnPropertyChanged(nameof(IsQuadrantChartLayout));
+        OnPropertyChanged(nameof(SupportsAddTier));
+        OnPropertyChanged(nameof(AddTierButtonLabel));
+        OnPropertyChanged(nameof(SupportsLayoutOptions));
+        OnPropertyChanged(nameof(SelectedLayoutIndex));
+    }
+
     public async Task LoadDocumentAsync(TierListDocument document)
     {
         _isLoading = true;
         try
         {
             Document = document;
+            Document.NormalizeIntegrity();
             _history.Clear();
             UpdateUndoRedoState();
 
             Title = document.Title;
             Description = document.Description;
+            Layout = document.Layout;
             HasDocument = true;
             ApplyAppearanceFromConfig();
+            await LoadIconAsync();
             await RebuildCollectionsAsync();
         }
         finally
@@ -82,13 +149,18 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         Document = null;
         Title = string.Empty;
         Description = string.Empty;
+        IconImage = null;
+        HasIcon = false;
+        Layout = TierListLayout.Classic;
         Tiers.Clear();
         UnrankedItems.Clear();
+        ItemViewModels.Clear();
         _history.Clear();
         HasDocument = false;
         UpdateUndoRedoState();
         OnPropertyChanged(nameof(HasUnrankedItems));
         OnPropertyChanged(nameof(TotalItemCount));
+        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
     }
 
     partial void OnTitleChanged(string value)
@@ -134,17 +206,17 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         foreach (var tier in Tiers)
         {
             tier.LabelWidth = TierLabelWidth;
-            foreach (var item in tier.Items)
-            {
-                item.UpdateDisplayOptions(ShowItemLabels, TileDimension);
-            }
         }
 
-        foreach (var item in UnrankedItems)
+        foreach (var item in ItemViewModels.Values)
         {
             item.UpdateDisplayOptions(ShowItemLabels, TileDimension);
         }
+
+        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
     }
+
+    public void PushUndoSnapshot() => PushHistory();
 
     private void PushHistory()
     {
@@ -183,6 +255,8 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             Document = prev;
             Title = prev.Title;
             Description = prev.Description;
+            Layout = prev.Layout;
+            await LoadIconAsync();
             await RebuildCollectionsAsync();
         }
         finally
@@ -214,6 +288,8 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             Document = next;
             Title = next.Title;
             Description = next.Description;
+            Layout = next.Layout;
+            await LoadIconAsync();
             await RebuildCollectionsAsync();
         }
         finally
@@ -223,6 +299,105 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 
         UpdateUndoRedoState();
         ScheduleSave();
+    }
+
+    public async Task SwitchLayoutAsync(TierListLayout newLayout)
+    {
+        if (Document is null || Document.Layout == newLayout)
+        {
+            return;
+        }
+
+        PushHistory();
+        _isLoading = true;
+        try
+        {
+            Document.SwitchLayout(newLayout);
+            Layout = Document.Layout;
+            await RebuildCollectionsAsync();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+
+        ScheduleSave();
+    }
+
+    public async Task UpdateLayoutOptionsAsync(Action<LayoutOptions> mutate)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        PushHistory();
+        Document.LayoutOptions ??= new LayoutOptions();
+        mutate(Document.LayoutOptions);
+        Document.LayoutOptions.Normalize();
+
+        if (Document.Layout == TierListLayout.AlignmentChart)
+        {
+            Document.EnsureAlignmentDimensions();
+        }
+        else if (Document.Layout == TierListLayout.Bracket)
+        {
+            Document.SetBracketSize(Document.LayoutOptions.BracketSize);
+        }
+
+        Document.Touch();
+        await RebuildCollectionsAsync();
+        ScheduleSave();
+    }
+
+    public async Task SetIconFromFileAsync(string imagePath)
+    {
+        if (Document is null || string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
+        {
+            return;
+        }
+
+        try
+        {
+            var record = await _services.AssetStore.ImportFileAsync(imagePath);
+            PushHistory();
+            Document.IconAssetId = record.Id;
+            Document.Touch();
+            await LoadIconAsync();
+            ScheduleSave();
+        }
+        catch (Exception ex)
+        {
+            _services.Notify("Could not set icon", ex.Message, InfoBarSeverity.Warning);
+        }
+    }
+
+    public void ClearIcon()
+    {
+        if (Document is null || string.IsNullOrWhiteSpace(Document.IconAssetId))
+        {
+            return;
+        }
+
+        PushHistory();
+        Document.IconAssetId = null;
+        Document.Touch();
+        IconImage = null;
+        HasIcon = false;
+        ScheduleSave();
+    }
+
+    private async Task LoadIconAsync()
+    {
+        if (Document is null || string.IsNullOrWhiteSpace(Document.IconAssetId))
+        {
+            IconImage = null;
+            HasIcon = false;
+            return;
+        }
+
+        IconImage = await _services.AssetVisuals.GetThumbnailAsync(Document.IconAssetId);
+        HasIcon = IconImage is not null;
     }
 
     public async Task AddTierAsync(string? name = null, string? colorHex = null)
@@ -235,7 +410,11 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         PushHistory();
         var palette = ColorHelperEx.MinimalPalette;
         var chosenColor = colorHex ?? palette[Document.Tiers.Count % palette.Length];
-        var chosenName = string.IsNullOrWhiteSpace(name) ? $"Tier {Document.Tiers.Count + 1}" : name.Trim();
+        var chosenName = !string.IsNullOrWhiteSpace(name)
+            ? name.Trim()
+            : Document.Layout == TierListLayout.RankedList
+                ? $"#{Document.Tiers.Count + 1}"
+                : $"Tier {Document.Tiers.Count + 1}";
 
         Document.Tiers.Add(new TierRow
         {
@@ -280,6 +459,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             vm.ColorHex = newColorHex;
         }
 
+        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
         ScheduleSave();
     }
 
@@ -347,6 +527,172 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         ScheduleSave();
     }
 
+    public async Task SetBracketSlotAsync(string slotKey, Guid itemId)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        var snapshot = Document.DeepClone();
+        if (!Document.SetBracketSlot(slotKey, itemId))
+        {
+            return;
+        }
+
+        _history.Push(snapshot);
+        UpdateUndoRedoState();
+        await RebuildCollectionsAsync();
+        ScheduleSave();
+    }
+
+    public async Task AdvanceBracketSlotAsync(string slotKey)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        var snapshot = Document.DeepClone();
+        if (!Document.AdvanceBracketSlot(slotKey))
+        {
+            return;
+        }
+
+        _history.Push(snapshot);
+        UpdateUndoRedoState();
+        await RebuildCollectionsAsync();
+        ScheduleSave();
+    }
+
+    public async Task ClearBracketSlotAsync(string slotKey)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        var snapshot = Document.DeepClone();
+        if (!Document.ClearBracketSlot(slotKey))
+        {
+            return;
+        }
+
+        _history.Push(snapshot);
+        UpdateUndoRedoState();
+        await RebuildCollectionsAsync();
+        ScheduleSave();
+    }
+
+    public async Task AddFilesToBracketSlotAsync(string slotKey, IEnumerable<string> filePaths)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        var path = filePaths.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p));
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var record = await _services.AssetStore.ImportFileAsync(path);
+            PushHistory();
+            var item = CreateItemFromRecord(record);
+            Document.Items[item.Id] = item;
+            Document.SetBracketSlot(slotKey, item.Id);
+            await RebuildCollectionsAsync();
+            ScheduleSave();
+        }
+        catch (Exception ex)
+        {
+            _services.Notify("Could not attach file", ex.Message, InfoBarSeverity.Warning);
+        }
+    }
+
+    public async Task SetItemPositionAsync(Guid itemId, double x, double y, bool pushHistory = true)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        if (pushHistory)
+        {
+            PushHistory();
+        }
+
+        if (!Document.SetItemPosition(itemId, x, y))
+        {
+            return;
+        }
+
+        await RebuildCollectionsAsync();
+        ScheduleSave();
+    }
+
+    public async Task AddFilesAtPositionAsync(IEnumerable<string> filePaths, double x, double y)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        var validPaths = filePaths.Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p)).ToList();
+        if (validPaths.Count == 0)
+        {
+            return;
+        }
+
+        PushHistory();
+        var added = 0;
+        foreach (var path in validPaths)
+        {
+            try
+            {
+                var record = await _services.AssetStore.ImportFileAsync(path);
+                var item = CreateItemFromRecord(record, added);
+                Document.Items[item.Id] = item;
+                var px = Math.Clamp(x + added * 0.04, 0.04, 0.96);
+                var py = Math.Clamp(y + added * 0.03, 0.05, 0.95);
+                Document.SetItemPosition(item.Id, px, py);
+                added++;
+            }
+            catch (Exception ex)
+            {
+                _services.Notify("Could not attach file", $"{Path.GetFileName(path)}: {ex.Message}", InfoBarSeverity.Warning);
+            }
+        }
+
+        if (added > 0)
+        {
+            await RebuildCollectionsAsync();
+            ScheduleSave();
+        }
+    }
+
+    public async Task UnplaceItemAsync(Guid itemId)
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        var snapshot = Document.DeepClone();
+        if (!Document.UnplaceItem(itemId))
+        {
+            return;
+        }
+
+        _history.Push(snapshot);
+        UpdateUndoRedoState();
+        await RebuildCollectionsAsync();
+        ScheduleSave();
+    }
+
     public async Task AddFilesAsync(IEnumerable<string> filePaths, Guid? targetTierId = null, int? insertIndex = null)
     {
         if (Document is null)
@@ -368,20 +714,7 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             try
             {
                 var record = await _services.AssetStore.ImportFileAsync(path);
-                var label = Path.GetFileNameWithoutExtension(record.OriginalFileName);
-                if (string.IsNullOrWhiteSpace(label))
-                {
-                    label = record.OriginalFileName;
-                }
-
-                var item = new TierItem
-                {
-                    Id = Guid.NewGuid(),
-                    Label = label,
-                    AssetId = record.Id,
-                    AccentColor = ColorHelperEx.MinimalPalette[(Document.Items.Count + addedCount) % ColorHelperEx.MinimalPalette.Length]
-                };
-
+                var item = CreateItemFromRecord(record, addedCount);
                 var idx = insertIndex.HasValue ? insertIndex.Value + addedCount : (int?)null;
                 Document.AddItem(item, targetTierId, idx);
                 addedCount++;
@@ -525,6 +858,24 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         DocumentSaved?.Invoke(this, Document.ToSummary());
     }
 
+    private TierItem CreateItemFromRecord(AssetRecord record, int offset = 0)
+    {
+        var label = Path.GetFileNameWithoutExtension(record.OriginalFileName);
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            label = record.OriginalFileName;
+        }
+
+        var count = (Document?.Items.Count ?? 0) + offset;
+        return new TierItem
+        {
+            Id = Guid.NewGuid(),
+            Label = label,
+            AssetId = record.Id,
+            AccentColor = ColorHelperEx.MinimalPalette[count % ColorHelperEx.MinimalPalette.Length]
+        };
+    }
+
     private void ScheduleSave()
     {
         _saveDebounceCts?.Cancel();
@@ -560,7 +911,17 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             return;
         }
 
+        Document.NormalizeIntegrity();
         var loadTasks = new List<Task>();
+
+        ItemViewModels.Clear();
+        foreach (var item in Document.Items.Values)
+        {
+            var rec = _services.AssetStore.TryGetRecord(item.AssetId);
+            var itemVm = new TierItemViewModel(item, rec, ShowItemLabels, TileDimension);
+            ItemViewModels[item.Id] = itemVm;
+            loadTasks.Add(itemVm.LoadVisualAsync(_services));
+        }
 
         Tiers.Clear();
         foreach (var tierRow in Document.Tiers)
@@ -568,12 +929,9 @@ public sealed partial class TierListEditorViewModel : ObservableObject
             var tierVm = new TierRowViewModel(tierRow, TierLabelWidth);
             foreach (var itemId in tierRow.ItemIds)
             {
-                if (Document.Items.TryGetValue(itemId, out var item))
+                if (ItemViewModels.TryGetValue(itemId, out var itemVm))
                 {
-                    var rec = _services.AssetStore.TryGetRecord(item.AssetId);
-                    var itemVm = new TierItemViewModel(item, rec, ShowItemLabels, TileDimension);
                     tierVm.Items.Add(itemVm);
-                    loadTasks.Add(itemVm.LoadVisualAsync(_services));
                 }
             }
 
@@ -583,18 +941,18 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         UnrankedItems.Clear();
         foreach (var itemId in Document.UnrankedItemIds)
         {
-            if (Document.Items.TryGetValue(itemId, out var item))
+            if (ItemViewModels.TryGetValue(itemId, out var itemVm))
             {
-                var rec = _services.AssetStore.TryGetRecord(item.AssetId);
-                var itemVm = new TierItemViewModel(item, rec, ShowItemLabels, TileDimension);
                 UnrankedItems.Add(itemVm);
-                loadTasks.Add(itemVm.LoadVisualAsync(_services));
             }
         }
 
         OnPropertyChanged(nameof(HasUnrankedItems));
         OnPropertyChanged(nameof(TotalItemCount));
 
+        // Notify immediately so slots render fast, then notify again once thumbnails finish decoding.
+        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
         await Task.WhenAll(loadTasks);
+        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
     }
 }

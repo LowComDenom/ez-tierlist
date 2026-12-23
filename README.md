@@ -4,6 +4,8 @@
 
 A Windows desktop application for creating, organizing, saving, and sharing tier lists.
 
+![Tier list screen](/screenshots/tier-list.png)
+
 ## Features
 
 - **Minimalist WinUI 3 Interface** — Native Windows 11 styling with Mica backdrop, extended title bar, light/dark/system theme support, and custom application icon.

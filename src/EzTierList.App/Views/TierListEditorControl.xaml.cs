@@ -1,5 +1,6 @@
-using EzTierList.App.Services;
 using EzTierList.App.ViewModels;
+using EzTierList.App.Views.Layouts;
+using EzTierList.Core.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -10,15 +11,12 @@ namespace EzTierList.App.Views;
 
 public sealed partial class TierListEditorControl : UserControl
 {
-    private const string DragItemIdKey = "EzTierItemId";
-    private const string DragSourceIdKey = "EzTierSourceId";
-
     public static readonly DependencyProperty ViewModelProperty =
         DependencyProperty.Register(
             nameof(ViewModel),
             typeof(TierListEditorViewModel),
             typeof(TierListEditorControl),
-            new PropertyMetadata(null));
+            new PropertyMetadata(null, OnViewModelChanged));
 
     public TierListEditorViewModel ViewModel
     {
@@ -34,6 +32,20 @@ public sealed partial class TierListEditorControl : UserControl
     public TierListEditorControl()
     {
         InitializeComponent();
+    }
+
+    private static void OnViewModelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is TierListEditorControl control && e.NewValue is TierListEditorViewModel vm)
+        {
+            control.PyramidView.Bind(vm);
+            control.GridViewControl.Bind(vm);
+            control.RankedListView.Bind(vm);
+            control.AlignmentView.Bind(vm);
+            control.BracketView.Bind(vm);
+            control.SpectrumView.Bind(vm);
+            control.QuadrantView.Bind(vm);
+        }
     }
 
     private async void OnUndoClick(object sender, RoutedEventArgs e) => await ViewModel.UndoAsync();
@@ -62,6 +74,172 @@ public sealed partial class TierListEditorControl : UserControl
     }
 
     private async void OnAddTierClick(object sender, RoutedEventArgs e) => await ViewModel.AddTierAsync();
+
+    private async void OnChooseListIconClick(object sender, RoutedEventArgs e)
+    {
+        var file = await App.Services.FilePicker.PickImageAsync();
+        if (file is not null)
+        {
+            await ViewModel.SetIconFromFileAsync(file.Path);
+        }
+    }
+
+    private void OnClearListIconClick(object sender, RoutedEventArgs e) => ViewModel.ClearIcon();
+
+    private void OnLayoutOptionsClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.Document is null || sender is not FrameworkElement anchor)
+        {
+            return;
+        }
+
+        var opts = ViewModel.Document.LayoutOptions;
+        var panel = new StackPanel { Spacing = 10, Width = 280 };
+        var flyout = new Flyout { Content = panel };
+        App.Services.ApplyTheme(flyout);
+
+        switch (ViewModel.Layout)
+        {
+            case TierListLayout.Grid:
+            {
+                var colsCombo = new ComboBox { Header = "Columns", HorizontalAlignment = HorizontalAlignment.Stretch };
+                colsCombo.Items.Add(new ComboBoxItem { Content = "2 columns", Tag = 2 });
+                colsCombo.Items.Add(new ComboBoxItem { Content = "3 columns", Tag = 3 });
+                colsCombo.Items.Add(new ComboBoxItem { Content = "4 columns", Tag = 4 });
+                colsCombo.SelectedIndex = Math.Clamp(opts.GridColumns - 2, 0, 2);
+                colsCombo.SelectionChanged += async (_, _) =>
+                {
+                    if (colsCombo.SelectedItem is ComboBoxItem { Tag: int cols })
+                    {
+                        await ViewModel.UpdateLayoutOptionsAsync(o => o.GridColumns = cols);
+                    }
+                };
+                panel.Children.Add(colsCombo);
+                break;
+            }
+            case TierListLayout.AlignmentChart:
+            {
+                var colsBox = new TextBox
+                {
+                    Header = "Column headers (comma-separated)",
+                    Text = string.Join(", ", opts.AlignmentColumns)
+                };
+                var rowsBox = new TextBox
+                {
+                    Header = "Row headers (comma-separated)",
+                    Text = string.Join(", ", opts.AlignmentRows)
+                };
+                var applyBtn = new Button
+                {
+                    Content = "Apply",
+                    Style = Application.Current.Resources["AccentButtonStyle"] as Style,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                applyBtn.Click += async (_, _) =>
+                {
+                    await ViewModel.UpdateLayoutOptionsAsync(o =>
+                    {
+                        o.AlignmentColumns = colsBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+                        o.AlignmentRows = rowsBox.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+                    });
+                    flyout.Hide();
+                };
+                panel.Children.Add(colsBox);
+                panel.Children.Add(rowsBox);
+                panel.Children.Add(applyBtn);
+                break;
+            }
+            case TierListLayout.Bracket:
+            {
+                var sizeCombo = new ComboBox { Header = "Bracket size", HorizontalAlignment = HorizontalAlignment.Stretch };
+                sizeCombo.Items.Add(new ComboBoxItem { Content = "4 entrants", Tag = 4 });
+                sizeCombo.Items.Add(new ComboBoxItem { Content = "8 entrants", Tag = 8 });
+                sizeCombo.Items.Add(new ComboBoxItem { Content = "16 entrants", Tag = 16 });
+                sizeCombo.SelectedIndex = opts.BracketSize switch { <= 4 => 0, <= 8 => 1, _ => 2 };
+                sizeCombo.SelectionChanged += async (_, _) =>
+                {
+                    if (sizeCombo.SelectedItem is ComboBoxItem { Tag: int sz })
+                    {
+                        await ViewModel.UpdateLayoutOptionsAsync(o => o.BracketSize = sz);
+                    }
+                };
+                var clearBtn = new Button { Content = "Clear bracket to unranked", HorizontalAlignment = HorizontalAlignment.Stretch };
+                clearBtn.Click += async (_, _) =>
+                {
+                    flyout.Hide();
+                    await ViewModel.ResetAllToUnrankedAsync();
+                };
+                panel.Children.Add(sizeCombo);
+                panel.Children.Add(clearBtn);
+                break;
+            }
+            case TierListLayout.Spectrum:
+            {
+                var leftBox = new TextBox { Header = "Left label", Text = opts.SpectrumLeftLabel };
+                var rightBox = new TextBox { Header = "Right label", Text = opts.SpectrumRightLabel };
+                var applyBtn = new Button
+                {
+                    Content = "Apply",
+                    Style = Application.Current.Resources["AccentButtonStyle"] as Style,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                applyBtn.Click += async (_, _) =>
+                {
+                    await ViewModel.UpdateLayoutOptionsAsync(o =>
+                    {
+                        o.SpectrumLeftLabel = leftBox.Text;
+                        o.SpectrumRightLabel = rightBox.Text;
+                    });
+                    flyout.Hide();
+                };
+                panel.Children.Add(leftBox);
+                panel.Children.Add(rightBox);
+                panel.Children.Add(applyBtn);
+                break;
+            }
+            case TierListLayout.QuadrantChart:
+            {
+                var topBox = new TextBox { Header = "Top axis label", Text = opts.QuadrantTopLabel };
+                var bottomBox = new TextBox { Header = "Bottom axis label", Text = opts.QuadrantBottomLabel };
+                var leftBox = new TextBox { Header = "Left axis label", Text = opts.QuadrantLeftLabel };
+                var rightBox = new TextBox { Header = "Right axis label", Text = opts.QuadrantRightLabel };
+                var cornersBox = new TextBox
+                {
+                    Header = "Corner labels (TL, TR, BL, BR)",
+                    Text = string.Join(", ", opts.QuadrantCornerLabels)
+                };
+                var applyBtn = new Button
+                {
+                    Content = "Apply",
+                    Style = Application.Current.Resources["AccentButtonStyle"] as Style,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
+                applyBtn.Click += async (_, _) =>
+                {
+                    await ViewModel.UpdateLayoutOptionsAsync(o =>
+                    {
+                        o.QuadrantTopLabel = topBox.Text;
+                        o.QuadrantBottomLabel = bottomBox.Text;
+                        o.QuadrantLeftLabel = leftBox.Text;
+                        o.QuadrantRightLabel = rightBox.Text;
+                        o.QuadrantCornerLabels = cornersBox.Text.Split(',', StringSplitOptions.TrimEntries).ToList();
+                    });
+                    flyout.Hide();
+                };
+                panel.Children.Add(topBox);
+                panel.Children.Add(bottomBox);
+                panel.Children.Add(leftBox);
+                panel.Children.Add(rightBox);
+                panel.Children.Add(cornersBox);
+                panel.Children.Add(applyBtn);
+                break;
+            }
+            default:
+                return;
+        }
+
+        flyout.ShowAt(anchor);
+    }
 
     private void OnSaveAsTemplateClick(object sender, RoutedEventArgs e) => SaveAsTemplateRequested?.Invoke(this, EventArgs.Empty);
     private void OnExportClick(object sender, RoutedEventArgs e) => ExportRequested?.Invoke(this, EventArgs.Empty);
@@ -97,6 +275,7 @@ public sealed partial class TierListEditorControl : UserControl
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot
         };
+        App.Services.ApplyTheme(dialog);
 
         if (await dialog.ShowAsync() == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(labelBox.Text))
         {
@@ -106,77 +285,10 @@ public sealed partial class TierListEditorControl : UserControl
 
     private void OnTierBadgeClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: TierRowViewModel tier } anchor)
+        if (sender is Button { Tag: TierRowViewModel tier } anchor)
         {
-            return;
+            LayoutHelper.ShowTierEditFlyout(anchor, ViewModel, tier);
         }
-
-        var nameBox = new TextBox { Header = "Tier name", Text = tier.Name };
-        var picker = new ColorPicker
-        {
-            Color = ColorHelperEx.ParseHex(tier.ColorHex),
-            IsAlphaEnabled = false,
-            IsMoreButtonVisible = false,
-            IsColorSliderVisible = true,
-            IsColorChannelTextInputVisible = false,
-            IsHexInputVisible = true
-        };
-
-        var flyout = new Flyout();
-
-        var applyBtn = new Button
-        {
-            Content = "Apply",
-            Style = Application.Current.Resources["AccentButtonStyle"] as Style,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        applyBtn.Click += (_, _) =>
-        {
-            ViewModel.UpdateTier(tier.Id, nameBox.Text, ColorHelperEx.ToHex(picker.Color));
-            flyout.Hide();
-        };
-
-        var actionsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var moveUpBtn = new Button { Content = "Move Up" };
-        moveUpBtn.Click += async (_, _) =>
-        {
-            flyout.Hide();
-            await ViewModel.MoveTierAsync(tier.Id, -1);
-        };
-        var moveDownBtn = new Button { Content = "Move Down" };
-        moveDownBtn.Click += async (_, _) =>
-        {
-            flyout.Hide();
-            await ViewModel.MoveTierAsync(tier.Id, 1);
-        };
-        actionsRow.Children.Add(moveUpBtn);
-        actionsRow.Children.Add(moveDownBtn);
-
-        var dangerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var clearBtn = new Button { Content = "Clear Row" };
-        clearBtn.Click += async (_, _) =>
-        {
-            flyout.Hide();
-            await ViewModel.ClearTierAsync(tier.Id);
-        };
-        var deleteBtn = new Button { Content = "Delete Tier" };
-        deleteBtn.Click += async (_, _) =>
-        {
-            flyout.Hide();
-            await ViewModel.DeleteTierAsync(tier.Id);
-        };
-        dangerRow.Children.Add(clearBtn);
-        dangerRow.Children.Add(deleteBtn);
-
-        var panel = new StackPanel { Spacing = 10, Width = 280 };
-        panel.Children.Add(nameBox);
-        panel.Children.Add(picker);
-        panel.Children.Add(applyBtn);
-        panel.Children.Add(actionsRow);
-        panel.Children.Add(dangerRow);
-
-        flyout.Content = panel;
-        flyout.ShowAt(anchor);
     }
 
     private void OnItemTileDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -187,13 +299,19 @@ public sealed partial class TierListEditorControl : UserControl
         }
     }
 
+    private async void OnLayoutEditItemRequested(object? sender, TierItemViewModel item) =>
+        await EditItemAsync(item);
+
     private async void OnEditItemClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: TierItemViewModel item })
+        if (sender is FrameworkElement { Tag: TierItemViewModel item })
         {
-            return;
+            await EditItemAsync(item);
         }
+    }
 
+    private async Task EditItemAsync(TierItemViewModel item)
+    {
         var dialog = new EditItemDialog(App.Services, item.Model) { XamlRoot = XamlRoot };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
@@ -227,7 +345,7 @@ public sealed partial class TierListEditorControl : UserControl
     {
         if (sender is FrameworkElement { Tag: TierItemViewModel item })
         {
-            await ViewModel.MoveItemAsync(item.Id, null);
+            await ViewModel.UnplaceItemAsync(item.Id);
         }
     }
 
@@ -247,33 +365,20 @@ public sealed partial class TierListEditorControl : UserControl
         }
 
         e.Data.RequestedOperation = DataPackageOperation.Move;
-        e.Data.Properties[DragItemIdKey] = draggedItem.Id.ToString("D");
+        e.Data.Properties[LayoutHelper.DragItemIdKey] = draggedItem.Id.ToString("D");
 
         if (sender is FrameworkElement { Tag: Guid tierId })
         {
-            e.Data.Properties[DragSourceIdKey] = tierId.ToString("D");
+            e.Data.Properties[LayoutHelper.DragSourceIdKey] = tierId.ToString("D");
         }
         else
         {
-            e.Data.Properties[DragSourceIdKey] = "unranked";
+            e.Data.Properties[LayoutHelper.DragSourceIdKey] = "unranked";
         }
     }
 
-    private void OnContainerDragOver(object sender, DragEventArgs e)
-    {
-        if (e.DataView.Properties.ContainsKey(DragItemIdKey))
-        {
-            e.AcceptedOperation = DataPackageOperation.Move;
-            e.DragUIOverride.Caption = "Move here";
-            e.Handled = true;
-        }
-        else if (e.DataView.Contains(StandardDataFormats.StorageItems))
-        {
-            e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Attach file(s)";
-            e.Handled = true;
-        }
-    }
+    private void OnContainerDragOver(object sender, DragEventArgs e) =>
+        LayoutHelper.HandleStandardDragOver(e);
 
     private void OnTierRowDragOver(object sender, DragEventArgs e) => OnContainerDragOver(sender, e);
 
@@ -298,11 +403,16 @@ public sealed partial class TierListEditorControl : UserControl
     {
         e.Handled = true;
 
-        if (e.DataView.Properties.TryGetValue(DragItemIdKey, out var rawItemId) &&
-            rawItemId is string itemIdStr &&
-            Guid.TryParse(itemIdStr, out var itemId))
+        if (LayoutHelper.TryGetDroppedItemId(e.DataView, out var itemId))
         {
-            await ViewModel.MoveItemAsync(itemId, targetTierId);
+            if (targetTierId.HasValue)
+            {
+                await ViewModel.MoveItemAsync(itemId, targetTierId);
+            }
+            else
+            {
+                await ViewModel.UnplaceItemAsync(itemId);
+            }
             return;
         }
 

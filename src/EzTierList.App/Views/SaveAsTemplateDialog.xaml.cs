@@ -11,6 +11,7 @@ public sealed partial class SaveAsTemplateDialog : ContentDialog
     public SaveAsTemplateDialog(string defaultName, string defaultDescription, int itemCount)
     {
         InitializeComponent();
+        App.Services.ApplyTheme(this);
         NameBox.Text = defaultName;
         DescriptionBox.Text = defaultDescription;
         ItemCountHint.Text = itemCount > 0

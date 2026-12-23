@@ -17,6 +17,7 @@ public sealed partial class EditItemDialog : ContentDialog
     {
         _services = services;
         InitializeComponent();
+        _services.ApplyTheme(this);
 
         LabelBox.Text = item.Label;
         NotesBox.Text = item.Notes ?? string.Empty;

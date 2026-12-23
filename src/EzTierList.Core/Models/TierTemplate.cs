@@ -20,6 +20,9 @@ public sealed class TierTemplate
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "Untitled Template";
     public string Description { get; set; } = string.Empty;
+    public string? IconAssetId { get; set; }
+    public TierListLayout Layout { get; set; } = TierListLayout.Classic;
+    public LayoutOptions LayoutOptions { get; set; } = new();
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public TileSize? DefaultTileSize { get; set; }
@@ -29,6 +32,11 @@ public sealed class TierTemplate
     public HashSet<string> GetReferencedAssetIds()
     {
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(IconAssetId))
+        {
+            ids.Add(IconAssetId);
+        }
+
         foreach (var item in StarterItems)
         {
             if (!string.IsNullOrWhiteSpace(item.AssetId))
@@ -54,6 +62,9 @@ public sealed class TierTemplate
             Id = newId ? Guid.NewGuid() : Id,
             Name = Name,
             Description = Description,
+            IconAssetId = IconAssetId,
+            Layout = Layout,
+            LayoutOptions = (LayoutOptions ?? new LayoutOptions()).Clone(),
             CreatedAtUtc = newId ? now : CreatedAtUtc,
             UpdatedAtUtc = newId ? now : UpdatedAtUtc,
             DefaultTileSize = DefaultTileSize,
@@ -65,13 +76,19 @@ public sealed class TierTemplate
     public TierListDocument CreateTierList(string title)
     {
         var now = DateTimeOffset.UtcNow;
+        var opts = (LayoutOptions ?? new LayoutOptions()).Clone();
+        opts.Normalize();
+
         var doc = new TierListDocument
         {
             SchemaVersion = TierListDocument.CurrentSchemaVersion,
             Id = Guid.NewGuid(),
             Title = string.IsNullOrWhiteSpace(title) ? Name : title.Trim(),
             Description = Description,
+            IconAssetId = IconAssetId,
             TemplateId = Id,
+            Layout = Layout,
+            LayoutOptions = opts,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
             Tiers = Tiers.Select(def => new TierRow
@@ -82,6 +99,11 @@ public sealed class TierTemplate
                 ItemIds = []
             }).ToList()
         };
+
+        if (doc.Layout == TierListLayout.AlignmentChart)
+        {
+            doc.EnsureAlignmentDimensions();
+        }
 
         foreach (var starter in StarterItems)
         {
@@ -108,6 +130,9 @@ public sealed class TierTemplate
             Id = Guid.NewGuid(),
             Name = string.IsNullOrWhiteSpace(name) ? source.Title : name.Trim(),
             Description = description?.Trim() ?? string.Empty,
+            IconAssetId = source.IconAssetId,
+            Layout = source.Layout,
+            LayoutOptions = (source.LayoutOptions ?? new LayoutOptions()).Clone(),
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
             Tiers = source.Tiers.Select(t => new TierDefinition

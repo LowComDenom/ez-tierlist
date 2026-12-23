@@ -341,15 +341,39 @@ public sealed class TierListDocument
 
     public void NormalizeIntegrity()
     {
+        Title ??= "Untitled Tier List";
+        Description ??= "";
+        Category ??= "";
+        if (!Enum.IsDefined(Layout)) Layout = TierListLayout.Classic;
         (LayoutOptions ??= new()).Normalize();
+        Tiers = (Tiers ?? []).Where(t => t is not null).ToList();
+        foreach (var t in Tiers)
+        {
+            t.Name ??= "Tier";
+            t.ColorHex = string.IsNullOrWhiteSpace(t.ColorHex) ? "#8A8F98" : t.ColorHex;
+            t.ItemIds ??= [];
+        }
+        Items ??= [];
+        foreach (var k in Items.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList()) Items.Remove(k);
+        foreach (var item in Items.Values)
+        {
+            item.Label ??= "";
+            if (item.CustomSize is { } cs) item.CustomSize = double.IsFinite(cs) ? Math.Round(Math.Clamp(cs, 48, 320)) : null;
+        }
+        UnrankedItemIds ??= [];
         ItemPositions ??= [];
+        foreach (var k in ItemPositions.Where(kv => kv.Value is null).Select(kv => kv.Key).ToList()) ItemPositions.Remove(k);
         BracketSlots ??= [];
         var seen = new HashSet<Guid>();
 
         if (Layout is TierListLayout.Spectrum or TierListLayout.QuadrantChart)
         {
             foreach (var k in ItemPositions.Keys.Where(id => !Items.ContainsKey(id)).ToList()) ItemPositions.Remove(k);
-            foreach (var p in ItemPositions.Values) { p.X = Math.Clamp(p.X, 0, 1); p.Y = Math.Clamp(p.Y, 0, 1); }
+            foreach (var p in ItemPositions.Values)
+            {
+                p.X = double.IsFinite(p.X) ? Math.Clamp(p.X, 0, 1) : 0.5;
+                p.Y = double.IsFinite(p.Y) ? Math.Clamp(p.Y, 0, 1) : 0.5;
+            }
             seen.UnionWith(ItemPositions.Keys);
         }
         else if (Layout == TierListLayout.Bracket)

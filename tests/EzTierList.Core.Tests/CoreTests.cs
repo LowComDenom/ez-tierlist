@@ -392,4 +392,48 @@ public sealed class CoreTests : IDisposable
         Assert.Single(LibraryQuery.FilterAndSortTemplates(tpls, "documents", TemplateSortOrder.RecentlyUpdated));
         Assert.Single(LibraryQuery.FilterAndSortTemplates(tpls, null, TemplateSortOrder.RecentlyUpdated, "anime"), t => t.Name == "Seasonal");
     }
+
+    [Fact]
+    public async Task CorruptedFieldsAndConcurrentSaves_AreHandledSafely()
+    {
+        var doc = new TierListDocument
+        {
+            Title = null!, Description = null!, Category = null!, Layout = (TierListLayout)99,
+            Tiers = [null!, new() { Name = null!, ColorHex = "", ItemIds = null! }],
+            UnrankedItemIds = null!,
+            Items = new() { [Guid.NewGuid()] = null! },
+            ItemPositions = new() { [Guid.NewGuid()] = null! },
+            BracketSlots = null!
+        };
+        var item = new TierItem { Label = null!, CustomSize = double.NaN };
+        var item2 = new TierItem { Label = "ok", CustomSize = -50 };
+        doc.Items[item.Id] = item; doc.Items[item2.Id] = item2;
+        doc.NormalizeIntegrity();
+        Assert.Equal(("Untitled Tier List", "", "", TierListLayout.Classic), (doc.Title, doc.Description, doc.Category, doc.Layout));
+        Assert.Single(doc.Tiers);
+        Assert.Equal(("Tier", "#8A8F98"), (doc.Tiers[0].Name, doc.Tiers[0].ColorHex));
+        Assert.Equal("", doc.Items[item.Id].Label);
+        Assert.Null(doc.Items[item.Id].CustomSize);
+        Assert.Equal(48.0, doc.Items[item2.Id].CustomSize);
+
+        var tpl = new TierTemplate { Name = null!, Description = null!, Category = null!, Layout = (TierListLayout)99, Tiers = null!, StarterItems = [null!, new() { Label = null!, CustomSize = double.PositiveInfinity }] };
+        tpl.Normalize();
+        Assert.Equal(("Untitled Template", "", "", TierListLayout.Classic), (tpl.Name, tpl.Description, tpl.Category, tpl.Layout));
+        Assert.Single(tpl.StarterItems);
+        Assert.Null(tpl.StarterItems[0].CustomSize);
+
+        // Concurrent saves to config.toml and the same list JSON should never collide or leave .tmp files
+        var cfgDir = Sub("conc-cfg");
+        var cfgSvc = new TomlConfigService(Path.Combine(cfgDir, "config.toml"));
+        var cfg = AppConfig.CreateDefault();
+        await Task.WhenAll(Enumerable.Range(0, 10).Select(i => Task.Run(() => cfgSvc.Save(cfg))));
+        Assert.Empty(Directory.GetFiles(cfgDir, "*.tmp"));
+        Assert.False(cfgSvc.Load().IsFallback);
+
+        var repoDir = Sub("conc-repo");
+        var repo = new TierListRepository(repoDir);
+        await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(() => repo.SaveAsync(doc))));
+        Assert.Empty(Directory.GetFiles(repo.ListsDirectory, "*.tmp"));
+        Assert.NotNull(await repo.GetAsync(doc.Id));
+    }
 }

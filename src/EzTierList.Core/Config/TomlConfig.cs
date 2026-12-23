@@ -83,6 +83,7 @@ public sealed class TomlConfigService
         BlankLineBeforeTableHeaders = true
     };
 
+    private readonly object _saveLock = new();
     public string ConfigFilePath { get; }
 
     public TomlConfigService(string? configFilePath = null) => ConfigFilePath = !string.IsNullOrWhiteSpace(configFilePath)
@@ -113,12 +114,23 @@ public sealed class TomlConfigService
     {
         ArgumentNullException.ThrowIfNull(config);
         config.Normalize();
-        if (Path.GetDirectoryName(ConfigFilePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         var text = Header + TomlSerializer.Serialize(config, Opts);
         if (!text.EndsWith('\n')) text += Environment.NewLine;
-        var tmp = ConfigFilePath + ".tmp";
-        File.WriteAllText(tmp, text, new UTF8Encoding(false));
-        File.Move(tmp, ConfigFilePath, overwrite: true);
+        lock (_saveLock)
+        {
+            if (Path.GetDirectoryName(ConfigFilePath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+            var tmp = $"{ConfigFilePath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                for (var attempt = 0; ; attempt++)
+                {
+                    try { File.Move(tmp, ConfigFilePath, overwrite: true); break; }
+                    catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 3) { Thread.Sleep(25 * (attempt + 1)); }
+                }
+            }
+            finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+        }
     }
 
     public string ResolveDataDirectory(AppConfig config)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,12 +15,30 @@ internal static class JsonDefaults
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.OrdinalIgnoreCase);
+
     public static async Task WriteAtomicAsync<T>(string path, T value, CancellationToken ct)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(value, Options), ct);
-        File.Move(tmp, path, overwrite: true);
+        var full = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        var json = JsonSerializer.Serialize(value, Options);
+        var gate = Gates.GetOrAdd(full, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        var tmp = $"{full}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllTextAsync(tmp, json, ct);
+            for (var attempt = 0; ; attempt++)
+            {
+                try { File.Move(tmp, full, overwrite: true); break; }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 3) { await Task.Delay(30 * (attempt + 1), ct); }
+            }
+        }
+        finally
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            gate.Release();
+        }
     }
 }
 

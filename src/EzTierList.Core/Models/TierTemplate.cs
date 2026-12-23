@@ -20,6 +20,27 @@ public sealed class TierTemplate
 
     public HashSet<string> GetReferencedAssetIds() => TierListDocument.CollectAssets(IconAssetId, StarterItems);
 
+    public void Normalize()
+    {
+        Name = string.IsNullOrWhiteSpace(Name) ? "Untitled Template" : Name;
+        Description ??= "";
+        Category ??= "";
+        if (!Enum.IsDefined(Layout)) Layout = TierListLayout.Classic;
+        (LayoutOptions ??= new()).Normalize();
+        Tiers = (Tiers ?? []).Where(t => t is not null).ToList();
+        foreach (var t in Tiers)
+        {
+            t.Name ??= "";
+            t.Color = string.IsNullOrWhiteSpace(t.Color) ? "#8A8F98" : t.Color;
+        }
+        StarterItems = (StarterItems ?? []).Where(i => i is not null).ToList();
+        foreach (var item in StarterItems)
+        {
+            item.Label ??= "";
+            if (item.CustomSize is { } cs) item.CustomSize = double.IsFinite(cs) ? Math.Round(Math.Clamp(cs, 48, 320)) : null;
+        }
+    }
+
     public TierTemplate DeepClone(bool newId = false)
     {
         var now = DateTimeOffset.UtcNow;

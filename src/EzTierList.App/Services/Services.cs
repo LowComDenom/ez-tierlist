@@ -189,7 +189,8 @@ public sealed class AppServices
     public void SaveConfig()
     {
         if (IsConfigFallback) return;
-        ConfigService.Save(Config);
+        try { ConfigService.Save(Config); }
+        catch (Exception ex) { Notify("Could not save config.toml", ex.Message, InfoBarSeverity.Warning); }
         ConfigChanged?.Invoke(this, EventArgs.Empty);
     }
 

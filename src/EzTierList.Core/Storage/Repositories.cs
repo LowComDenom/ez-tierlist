@@ -83,7 +83,7 @@ public sealed class TemplateRepository
             try
             {
                 if (JsonSerializer.Deserialize<TierTemplate>(await File.ReadAllTextAsync(path, ct), JsonDefaults.Options) is { } t)
-                { (t.LayoutOptions ??= new()).Normalize(); list.Add(t); }
+                { t.Normalize(); list.Add(t); }
             }
             catch { }
         }
@@ -95,14 +95,14 @@ public sealed class TemplateRepository
         var path = GetPath(id);
         if (!File.Exists(path)) return null;
         var t = JsonSerializer.Deserialize<TierTemplate>(await File.ReadAllTextAsync(path, ct), JsonDefaults.Options);
-        if (t is not null) (t.LayoutOptions ??= new()).Normalize();
+        t?.Normalize();
         return t;
     }
 
     public Task SaveAsync(TierTemplate template, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(template);
-        (template.LayoutOptions ??= new()).Normalize();
+        template.Normalize();
         template.UpdatedAtUtc = DateTimeOffset.UtcNow;
         return JsonDefaults.WriteAtomicAsync(GetPath(template.Id), template, ct);
     }

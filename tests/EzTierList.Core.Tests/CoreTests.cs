@@ -1,0 +1,327 @@
+using System.IO.Compression;
+using System.Text;
+using EzTierList.Core.Config;
+using EzTierList.Core.Models;
+using EzTierList.Core.Storage;
+using Xunit;
+
+namespace EzTierList.Core.Tests;
+
+public sealed class CoreTests : IDisposable
+{
+    private readonly string _tmp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"ez-tl-{Guid.NewGuid():N}")).FullName;
+    public void Dispose() { if (Directory.Exists(_tmp)) Directory.Delete(_tmp, true); }
+
+    private string Sub(string name) => Directory.CreateDirectory(Path.Combine(_tmp, name)).FullName;
+
+    [Fact]
+    public void Config_CreatesRoundTripsFallbacksAndResolvesDataDir()
+    {
+        var path = Path.Combine(_tmp, "config.toml");
+        var svc = new TomlConfigService(path);
+        var initial = svc.Load();
+        Assert.False(initial.IsFallback);
+        Assert.Equal(("system", "medium", 6), (initial.Config.Appearance.Theme, initial.Config.Appearance.TileSize, initial.Config.DefaultTiers.Count));
+        var raw = File.ReadAllText(path);
+        foreach (var tok in new[] { "[general]", "[appearance]", "[window]", "data_dir", "[[default_tiers]]" }) Assert.Contains(tok, raw);
+        Assert.Equal(Path.Combine(_tmp, "data"), svc.ResolveDataDirectory(initial.Config));
+
+        var cfg = AppConfig.CreateDefault();
+        cfg.General = new() { DataDir = Path.Combine(_tmp, "custom"), ConfirmDelete = false, OpenLastListOnStartup = false, LastOpenedListId = "12345678-1234-1234-1234-1234567890ab" };
+        cfg.Appearance = new() { Theme = "dark", TileSize = "large", ShowItemLabels = false, TierLabelWidth = 128 };
+        cfg.Window = new() { Width = 1440, Height = 900, SidebarExpanded = false };
+        cfg.DefaultTiers = [new() { Name = "Top", Color = "#FF0000" }, new() { Name = "Low", Color = "#0000FF" }];
+        svc.Save(cfg);
+        var loaded = svc.Load().Config;
+        Assert.Equal((cfg.General.DataDir, false, false, cfg.General.LastOpenedListId), (loaded.General.DataDir, loaded.General.ConfirmDelete, loaded.General.OpenLastListOnStartup, loaded.General.LastOpenedListId));
+        Assert.Equal(("dark", "large", false, 128), (loaded.Appearance.Theme, loaded.Appearance.TileSize, loaded.Appearance.ShowItemLabels, loaded.Appearance.TierLabelWidth));
+        Assert.Equal((1440, 900, false), (loaded.Window.Width, loaded.Window.Height, loaded.Window.SidebarExpanded));
+        Assert.Equal(("Top", "#FF0000"), (loaded.DefaultTiers[0].Name, loaded.DefaultTiers[0].Color));
+        Assert.Equal(cfg.General.DataDir, svc.ResolveDataDirectory(loaded));
+
+        const string broken = "[general\nbroken = == syntax";
+        File.WriteAllText(path, broken);
+        var fb = svc.Load();
+        Assert.True(fb.IsFallback);
+        Assert.NotNull(fb.WarningMessage);
+        Assert.Equal(broken, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData(".png", AssetKind.Image)]
+    [InlineData(".JPG", AssetKind.Image)]
+    [InlineData(".webp", AssetKind.Image)]
+    [InlineData(".pdf", AssetKind.File)]
+    [InlineData(".txt", AssetKind.File)]
+    [InlineData("", AssetKind.File)]
+    public void AssetClassifier_ClassifiesExtensions(string ext, AssetKind expected) =>
+        Assert.Equal(expected, AssetClassifier.ClassifyExtension(ext));
+
+    [Fact]
+    public async Task AssetStore_DeduplicatesAndCleansOrphans()
+    {
+        var (store, src) = (new AssetStore(Sub("data")), Sub("src"));
+        var (a, b, keep, orphan) = (Path.Combine(src, "a.png"), Path.Combine(src, "b.png"), Path.Combine(src, "keep.txt"), Path.Combine(src, "orphan.pdf"));
+        var bytes = Encoding.UTF8.GetBytes("fake-png-content");
+        await File.WriteAllBytesAsync(a, bytes);
+        await File.WriteAllBytesAsync(b, bytes);
+        await File.WriteAllTextAsync(keep, "keep me");
+        await File.WriteAllTextAsync(orphan, "remove me");
+
+        var (ra, rb, rk, ro) = (await store.ImportFileAsync(a), await store.ImportFileAsync(b), await store.ImportFileAsync(keep), await store.ImportFileAsync(orphan));
+        Assert.Equal(ra.Id, rb.Id);
+        Assert.Equal(AssetKind.Image, ra.Kind);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(store.GetAssetFilePath(ra.Id)!));
+
+        var (removed, reclaimed) = await store.CleanupOrphanedAssetsAsync(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { rk.Id });
+        Assert.Equal(2, removed);
+        Assert.True(reclaimed > 0);
+        Assert.NotNull(store.GetAssetFilePath(rk.Id));
+        Assert.Null(store.GetAssetFilePath(ro.Id));
+        Assert.Single(store.ListAllRecords());
+    }
+
+    [Fact]
+    public async Task Templates_SeedIdempotently_Restore_AndConvertWithIcons()
+    {
+        var repo = new TemplateRepository(Sub("tpl"));
+        await repo.EnsureSeedTemplatesAsync();
+        var seeds = await repo.ListAsync();
+        Assert.Equal(11, seeds.Count);
+        foreach (var l in LayoutMetadata.All) Assert.Contains(seeds, t => t.Layout == l);
+
+        await repo.DeleteAsync(seeds.First(t => t.Layout == TierListLayout.Bracket).Id);
+        await repo.EnsureSeedTemplatesAsync();
+        Assert.Equal(10, (await repo.ListAsync()).Count);
+        Assert.Equal(1, await repo.RestoreSeedTemplatesAsync());
+        Assert.Equal(11, (await repo.ListAsync()).Count);
+
+        var tpl = new TierTemplate
+        {
+            Name = "Games Kit", Description = "Top", IconAssetId = "icon-1",
+            Tiers = [new() { Name = "S", Color = "#E06C75" }, new() { Name = "A", Color = "#E59A6B" }],
+            StarterItems = [new() { Label = "Hollow Knight", AssetId = "a" }, new() { Label = "Celeste", AssetId = "b" }]
+        };
+        Assert.Contains("icon-1", tpl.GetReferencedAssetIds());
+        var list = tpl.CreateTierList("My Games");
+        Assert.Equal(("My Games", tpl.Id, "icon-1", 2, 2), (list.Title, list.TemplateId, list.IconAssetId, list.Items.Count, list.UnrankedItemIds.Count));
+        Assert.Equal("icon-1", list.ToSummary().IconAssetId);
+        Assert.Equal("icon-1", list.DeepClone().IconAssetId);
+        Assert.Contains("icon-1", list.GetReferencedAssetIds());
+        Assert.DoesNotContain(list.Items.Keys, id => tpl.StarterItems.Any(s => s.Id == id));
+
+        Assert.True(list.MoveItem(list.UnrankedItemIds[0], list.Tiers[0].Id, 0));
+        var sOnly = TierTemplate.FromTierList(list, "Struct", null, false);
+        var withItems = TierTemplate.FromTierList(list, "Full", "kit", true);
+        Assert.Empty(sOnly.StarterItems);
+        Assert.Equal(("icon-1", 2, "icon-1"), (sOnly.IconAssetId, withItems.StarterItems.Count, withItems.IconAssetId));
+    }
+
+    [Fact]
+    public void ClassicAndRankedOperations_WorkCorrectly()
+    {
+        var doc = new TierListDocument { Title = "Ops", Tiers = [new() { Name = "S" }, new() { Name = "A" }] };
+        var (i1, i2, i3) = (new TierItem { Label = "1" }, new TierItem { Label = "2" }, new TierItem { Label = "3" });
+        doc.AddItem(i1, doc.Tiers[0].Id); doc.AddItem(i2, doc.Tiers[0].Id); doc.AddItem(i3, doc.Tiers[1].Id);
+        Assert.True(doc.MoveItem(i1.Id, doc.Tiers[0].Id, 2));
+        Assert.Equal([i2.Id, i1.Id], doc.Tiers[0].ItemIds);
+        var tierA = doc.Tiers[1].Id;
+        Assert.True(doc.MoveTier(tierA, -1));
+        Assert.Equal("A", doc.Tiers[0].Name);
+        Assert.True(doc.DeleteTier(tierA));
+        Assert.Contains(i3.Id, doc.UnrankedItemIds);
+        doc.ResetAllItemsToUnranked();
+        Assert.All(doc.Tiers, t => Assert.Empty(t.ItemIds));
+        Assert.Equal(3, doc.UnrankedItemIds.Count);
+
+        var r = new TierListDocument { Layout = TierListLayout.RankedList, Tiers = TierListDocument.CreateDefaultTiersForLayout(TierListLayout.RankedList) };
+        r.AddItem(i1, r.Tiers[0].Id); r.AddItem(i2, r.Tiers[1].Id); r.AddItem(i3);
+        Assert.True(r.MoveItem(i1.Id, r.Tiers[1].Id));
+        Assert.Equal([i2.Id], r.Tiers[0].ItemIds);
+        Assert.Equal([i1.Id], r.Tiers[1].ItemIds);
+        Assert.True(r.MoveItem(i3.Id, r.Tiers[0].Id));
+        Assert.Equal([i3.Id], r.Tiers[0].ItemIds);
+        Assert.Contains(i2.Id, r.UnrankedItemIds);
+    }
+
+    [Fact]
+    public void BracketAlignmentAndSwitching_BehaveCorrectly()
+    {
+        var br = new TierListDocument { Layout = TierListLayout.Bracket, LayoutOptions = new() { BracketSize = 4 } };
+        var ts = Enumerable.Range(1, 4).Select(i => new TierItem { Label = $"T{i}" }).ToList();
+        ts.ForEach(t => br.AddItem(t));
+        for (var i = 0; i < 4; i++) Assert.True(br.SetBracketSlot($"r0_s{i}", ts[i].Id));
+        Assert.Empty(br.UnrankedItemIds);
+        Assert.True(br.SetBracketSlot("r0_s1", ts[0].Id));
+        Assert.Equal((ts[0].Id, ts[1].Id), (br.BracketSlots["r0_s1"], br.BracketSlots["r0_s0"]));
+        Assert.True(br.AdvanceBracketSlot("r0_s1"));
+        Assert.True(br.AdvanceBracketSlot("r1_s0"));
+        Assert.Equal(ts[0].Id, br.BracketSlots["r2_s0"]);
+        Assert.True(br.AdvanceBracketSlot("r0_s0"));
+        Assert.False(br.BracketSlots.ContainsKey("r2_s0"));
+        br.SetBracketSize(8);
+        Assert.Equal((8, 3, ts[1].Id), (br.LayoutOptions.BracketSize, br.GetBracketRoundCount(), br.BracketSlots["r0_s0"]));
+
+        var al = new TierListDocument { Layout = TierListLayout.AlignmentChart };
+        al.EnsureAlignmentDimensions();
+        var (hero, vil) = (new TierItem { Label = "Hero" }, new TierItem { Label = "Villain" });
+        al.AddItem(hero, al.Tiers[0].Id); al.AddItem(vil, al.Tiers[8].Id);
+        al.LayoutOptions.AlignmentColumns = ["L", "R"]; al.LayoutOptions.AlignmentRows = ["T", "B"];
+        al.EnsureAlignmentDimensions();
+        Assert.Equal(4, al.Tiers.Count);
+        Assert.Contains(hero.Id, al.Tiers[0].ItemIds);
+        Assert.Contains(vil.Id, al.UnrankedItemIds);
+
+        var sw = new TierListDocument { Tiers = TierListDocument.CreateDefaultTiersForLayout(TierListLayout.Classic) };
+        var (a, b, c) = (new TierItem { Label = "A" }, new TierItem { Label = "B" }, new TierItem { Label = "C" });
+        sw.AddItem(a, sw.Tiers[0].Id); sw.AddItem(b, sw.Tiers[0].Id); sw.AddItem(c, sw.Tiers[2].Id);
+        sw.SwitchLayout(TierListLayout.QuadrantChart);
+        Assert.Equal((3, 0), (sw.ItemPositions.Count, sw.UnrankedItemIds.Count));
+        Assert.True(sw.SetItemPosition(a.Id, 1.5, -0.4));
+        Assert.Equal((1.0, 0.0), (sw.ItemPositions[a.Id].X, sw.ItemPositions[a.Id].Y));
+        Assert.True(sw.UnplaceItem(c.Id));
+        sw.SwitchLayout(TierListLayout.RankedList);
+        Assert.All(sw.Tiers, t => Assert.True(t.ItemIds.Count <= 1));
+        Assert.Equal(a.Id, sw.Tiers[0].ItemIds[0]);
+    }
+
+    [Fact]
+    public async Task Bundles_RoundTripAssetsIconsNewLayouts_AndRejectZipSlip()
+    {
+        var (srcStore, dstStore, files) = (new AssetStore(Sub("s")), new AssetStore(Sub("d")), Sub("f"));
+        var (srcB, dstB) = (new BundleArchiveService(srcStore), new BundleArchiveService(dstStore));
+        var (imgP, docP) = (Path.Combine(files, "c.png"), Path.Combine(files, "n.txt"));
+        var (imgB, docB) = (Encoding.UTF8.GetBytes("img-bytes"), Encoding.UTF8.GetBytes("doc-bytes"));
+        await File.WriteAllBytesAsync(imgP, imgB); await File.WriteAllBytesAsync(docP, docB);
+        var (ir, dr) = (await srcStore.ImportFileAsync(imgP), await srcStore.ImportFileAsync(docP));
+
+        var list = new TierListDocument { Title = "Port", IconAssetId = ir.Id, Tiers = [new() { Name = "S" }, new() { Name = "A" }] };
+        list.AddItem(new() { Label = "Img", AssetId = ir.Id }, list.Tiers[0].Id);
+        list.AddItem(new() { Label = "Doc", AssetId = dr.Id, CoverAssetId = ir.Id }, list.Tiers[1].Id);
+        list.AddItem(new() { Label = "Txt" });
+        var listZip = Path.Combine(_tmp, "list.zip");
+        await srcB.ExportTierListAsync(list, listZip);
+        var (imp1, imp2) = (await dstB.ImportBundleAsync(listZip), await dstB.ImportBundleAsync(listZip));
+        Assert.Empty(imp1.Warnings);
+        Assert.NotEqual(imp1.TierList!.Id, imp2.TierList!.Id);
+        Assert.Equal(imgB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.TierList.IconAssetId)!));
+        var docItem = imp1.TierList.Items[imp1.TierList.Tiers[1].ItemIds[0]];
+        Assert.Equal(docB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(docItem.AssetId)!));
+        Assert.Equal(imgB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(docItem.CoverAssetId)!));
+
+        var tpl = new TierTemplate { Name = "Kit", IconAssetId = ir.Id, Tiers = [new() { Name = "S" }], StarterItems = [new() { Label = "S1", AssetId = ir.Id }] };
+        var tplZip = Path.Combine(_tmp, "tpl.zip");
+        await srcB.ExportTemplateAsync(tpl, tplZip);
+        var impTpl = await dstB.ImportBundleAsync(tplZip);
+        Assert.Equal(imgB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(impTpl.Template!.IconAssetId)!));
+
+        var qDoc = new TierListDocument { Title = "Q", Layout = TierListLayout.QuadrantChart, LayoutOptions = new() { QuadrantTopLabel = "Urgent", QuadrantCornerLabels = ["Do", "Plan", "Del", "Drop"] } };
+        var qi = new TierItem { Label = "Ship" }; qDoc.AddItem(qi); qDoc.SetItemPosition(qi.Id, 0.22, 0.78);
+        var qZip = Path.Combine(_tmp, "q.zip");
+        await srcB.ExportTierListAsync(qDoc, qZip);
+        var impQ = (await dstB.ImportBundleAsync(qZip)).TierList!;
+        Assert.Equal((TierListLayout.QuadrantChart, "Urgent", 0.22, 0.78), (impQ.Layout, impQ.LayoutOptions.QuadrantTopLabel, impQ.ItemPositions.Values.Single().X, impQ.ItemPositions.Values.Single().Y));
+
+        var bDoc = new TierListDocument { Title = "B", Layout = TierListLayout.Bracket, LayoutOptions = new() { BracketSize = 4 } };
+        var bi = new TierItem { Label = "A" }; bDoc.AddItem(bi); bDoc.SetBracketSlot("r0_s0", bi.Id); bDoc.AdvanceBracketSlot("r0_s0");
+        var bZip = Path.Combine(_tmp, "b.zip");
+        await srcB.ExportTierListAsync(bDoc, bZip);
+        var impB = (await dstB.ImportBundleAsync(bZip)).TierList!;
+        Assert.Equal((TierListLayout.Bracket, 4, 2), (impB.Layout, impB.LayoutOptions.BracketSize, impB.BracketSlots.Count));
+
+        var badZip = Path.Combine(_tmp, "bad.zip");
+        using (var z = ZipFile.Open(badZip, ZipArchiveMode.Create))
+        await using (var w = new StreamWriter(z.CreateEntry("../evil.txt").Open())) await w.WriteAsync("nope");
+        await Assert.ThrowsAsync<InvalidDataException>(() => dstB.ImportBundleAsync(badZip));
+    }
+
+    [Fact]
+    public void LibraryQuery_FiltersAndSortsListsAndTemplates()
+    {
+        var t0 = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        List<TierListSummary> lists =
+        [
+            new() { Title = "Alpha Games", Description = "indie", Layout = TierListLayout.Classic, ItemCount = 12, UpdatedAtUtc = t0.AddDays(1), TiersPreview = [new() { Name = "Masterpiece" }] },
+            new() { Title = "Zebra Bracket", Description = "cup", Layout = TierListLayout.Bracket, ItemCount = 8, UpdatedAtUtc = t0.AddDays(3) },
+            new() { Title = "Middle Matrix", Description = "work", Layout = TierListLayout.QuadrantChart, ItemCount = 20, UpdatedAtUtc = t0.AddDays(2) }
+        ];
+        Assert.Single(LibraryQuery.FilterAndSortLists(lists, "alpha", ListSortOrder.RecentlyUpdated));
+        Assert.Single(LibraryQuery.FilterAndSortLists(lists, "indie", ListSortOrder.RecentlyUpdated));
+        Assert.Single(LibraryQuery.FilterAndSortLists(lists, "quadrant", ListSortOrder.RecentlyUpdated));
+        Assert.Single(LibraryQuery.FilterAndSortLists(lists, "masterpiece", ListSortOrder.RecentlyUpdated));
+        Assert.Equal("Zebra Bracket", LibraryQuery.FilterAndSortLists(lists, null, ListSortOrder.RecentlyUpdated)[0].Title);
+        Assert.Equal("Alpha Games", LibraryQuery.FilterAndSortLists(lists, null, ListSortOrder.NameAscending)[0].Title);
+        Assert.Equal("Zebra Bracket", LibraryQuery.FilterAndSortLists(lists, null, ListSortOrder.NameDescending)[0].Title);
+        Assert.Equal("Middle Matrix", LibraryQuery.FilterAndSortLists(lists, null, ListSortOrder.MostItems)[0].Title);
+        Assert.Equal("Zebra Bracket", LibraryQuery.FilterAndSortLists(lists, null, ListSortOrder.Layout)[0].Title);
+
+        List<TierTemplate> tpls =
+        [
+            new() { Name = "Classic Set", Description = "rows", Layout = TierListLayout.Classic, UpdatedAtUtc = t0.AddDays(1), Tiers = [new() { Name = "S" }], StarterItems = [new(), new()] },
+            new() { Name = "Anime Bracket", Description = "h2h", Layout = TierListLayout.Bracket, UpdatedAtUtc = t0.AddDays(3) },
+            new() { Name = "Spectrum Scale", Description = "hot takes", Layout = TierListLayout.Spectrum, UpdatedAtUtc = t0.AddDays(2), StarterItems = [new()] }
+        ];
+        Assert.Single(LibraryQuery.FilterAndSortTemplates(tpls, "hot takes", TemplateSortOrder.RecentlyUpdated));
+        Assert.Single(LibraryQuery.FilterAndSortTemplates(tpls, "bracket", TemplateSortOrder.RecentlyUpdated));
+        Assert.Single(LibraryQuery.FilterAndSortTemplates(tpls, "s", TemplateSortOrder.RecentlyUpdated), t => t.Name == "Classic Set");
+        Assert.Equal("Anime Bracket", LibraryQuery.FilterAndSortTemplates(tpls, null, TemplateSortOrder.RecentlyUpdated)[0].Name);
+        Assert.Equal("Anime Bracket", LibraryQuery.FilterAndSortTemplates(tpls, null, TemplateSortOrder.NameAscending)[0].Name);
+        Assert.Equal("Spectrum Scale", LibraryQuery.FilterAndSortTemplates(tpls, null, TemplateSortOrder.NameDescending)[0].Name);
+        Assert.Equal("Anime Bracket", LibraryQuery.FilterAndSortTemplates(tpls, null, TemplateSortOrder.Layout)[0].Name);
+        Assert.Equal("Classic Set", LibraryQuery.FilterAndSortTemplates(tpls, null, TemplateSortOrder.MostStarterItems)[0].Name);
+    }
+
+    [Fact]
+    public async Task Bundles_BatchExportAndImport_RoundTripsListsTemplatesAndSharedAssets()
+    {
+        var (srcStore, dstStore, files) = (new AssetStore(Sub("bs")), new AssetStore(Sub("bd")), Sub("bf"));
+        var (srcB, dstB) = (new BundleArchiveService(srcStore), new BundleArchiveService(dstStore));
+        var (imgP, docP) = (Path.Combine(files, "icon.png"), Path.Combine(files, "note.txt"));
+        var (imgB, docB) = (Encoding.UTF8.GetBytes("shared-img"), Encoding.UTF8.GetBytes("shared-doc"));
+        await File.WriteAllBytesAsync(imgP, imgB); await File.WriteAllBytesAsync(docP, docB);
+        var (ir, dr) = (await srcStore.ImportFileAsync(imgP), await srcStore.ImportFileAsync(docP));
+
+        var l1 = new TierListDocument { Title = "Classic Batch", IconAssetId = ir.Id, Tiers = [new() { Name = "S" }] };
+        l1.AddItem(new() { Label = "Shared", AssetId = ir.Id }, l1.Tiers[0].Id);
+        var l2 = new TierListDocument { Title = "Quad Batch", Layout = TierListLayout.QuadrantChart };
+        var qi = new TierItem { Label = "Doc", AssetId = dr.Id, CoverAssetId = ir.Id };
+        l2.AddItem(qi); l2.SetItemPosition(qi.Id, 0.3, 0.7);
+        var t1 = new TierTemplate { Name = "Tpl One", IconAssetId = ir.Id, Tiers = [new() { Name = "S" }], StarterItems = [new() { Label = "S1", AssetId = ir.Id }] };
+        var t2 = new TierTemplate { Name = "Tpl Two", Tiers = [new() { Name = "A" }], StarterItems = [new() { Label = "S2", AssetId = dr.Id }] };
+
+        var batchZip = Path.Combine(_tmp, "batch.zip");
+        await Assert.ThrowsAsync<ArgumentException>(() => srcB.ExportBatchAsync([], [], batchZip));
+        await srcB.ExportBatchAsync([l1, l2], [t1, t2], batchZip);
+
+        using (var z = ZipFile.OpenRead(batchZip))
+            Assert.Equal(2, z.Entries.Count(e => e.FullName.StartsWith("assets/", StringComparison.OrdinalIgnoreCase)));
+
+        var imp1 = await dstB.ImportBundleAsync(batchZip);
+        var imp2 = await dstB.ImportBundleAsync(batchZip);
+        Assert.Equal((BundleKind.Batch, 0, 2, 2, 2), (imp1.Kind, imp1.Warnings.Count, imp1.TierLists.Count, imp1.Templates.Count, imp1.ImportedAssetCount));
+        Assert.NotEqual(imp1.TierLists[0].Id, imp2.TierLists[0].Id);
+        Assert.NotEqual(imp1.Templates[0].Id, imp2.Templates[0].Id);
+        Assert.Equal(imgB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.TierLists[0].IconAssetId)!));
+        Assert.Equal((TierListLayout.QuadrantChart, 0.3, 0.7), (imp1.TierLists[1].Layout, imp1.TierLists[1].ItemPositions.Values.Single().X, imp1.TierLists[1].ItemPositions.Values.Single().Y));
+        Assert.Equal(docB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.TierLists[1].Items.Values.Single().AssetId)!));
+        Assert.Equal(imgB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.Templates[0].IconAssetId)!));
+        Assert.Equal(docB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.Templates[1].StarterItems[0].AssetId)!));
+
+        var exampleZip = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "example-tierlist-export.zip"));
+        if (File.Exists(exampleZip))
+        {
+            var exStore = new AssetStore(Sub("ex-check"));
+            var ex = await new BundleArchiveService(exStore).ImportBundleAsync(exampleZip);
+            Assert.Equal((BundleKind.Batch, 0, 8, 2, 11), (ex.Kind, ex.Warnings.Count, ex.TierLists.Count, ex.Templates.Count, ex.ImportedAssetCount));
+            foreach (var l in LayoutMetadata.All) Assert.Contains(ex.TierLists, d => d.Layout == l);
+            var cls = ex.TierLists.Single(d => d.Layout == TierListLayout.Classic);
+            Assert.Equal((6, 13, 3), (cls.Tiers.Count, cls.Items.Count, cls.UnrankedItemIds.Count));
+            Assert.NotNull(cls.IconAssetId);
+            Assert.Contains(cls.Items.Values, i => !string.IsNullOrWhiteSpace(i.CoverAssetId));
+            Assert.True(ex.TierLists.Single(d => d.Layout == TierListLayout.Bracket).BracketSlots.ContainsKey("r3_s0"));
+            Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.Spectrum).ItemPositions.Count);
+            Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.QuadrantChart).ItemPositions.Count);
+            Assert.All(ex.Templates, t => { Assert.NotNull(t.IconAssetId); Assert.NotEmpty(t.StarterItems); });
+        }
+    }
+}

@@ -8,285 +8,67 @@ namespace EzTierList.App.Views;
 
 public sealed partial class ListsWorkspacePage : Page
 {
-    private bool _suppressSelectionChange;
-    public ListsWorkspaceViewModel ViewModel { get; }
+    private readonly GridView _cardsGrid = LibraryCardBuilder.CreateGrid();
+    private bool _suppress;
+    public ListsWorkspaceViewModel ViewModel { get; } = new(App.Services);
 
     public ListsWorkspacePage()
     {
-        ViewModel = new ListsWorkspaceViewModel(App.Services);
         InitializeComponent();
+        CardsHost.Children.Add(_cardsGrid);
+        ViewModel.CardsChanged += (_, _) => RenderCards();
     }
+
+    private void RenderCards()
+    {
+        _cardsGrid.ItemsSource = ViewModel.ListCards.Select(c => LibraryCardBuilder.Build(c, 232,
+            async x => await RunSafe(() => OpenAndShow(x.Id)),
+            null,
+            async x => await RunSafe(() => ViewModel.DuplicateByIdAsync(x.Id)),
+            async x => { if (await App.Services.FilePicker.PickZipToSaveAsync(x.Title) is { } f) await ViewModel.ExportByIdAsync(x.Id, f.Path); },
+            async x => { if (await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete tier list?", $"Remove \"{x.Title}\"? Unused assets can be cleaned up later in Settings.")) await RunSafe(() => ViewModel.DeleteByIdAsync(x.Id)); },
+            ViewModel.IsSelectionMode,
+            x => ViewModel.ToggleSelection(x.Id))).ToList();
+    }
+
+    private async Task OpenAndShow(Guid id) { await ViewModel.OpenListAsync(id); ViewModel.IsGridView = false; }
+    private async Task RunSafe(Func<Task> action) { _suppress = true; try { await action(); } finally { _suppress = false; } }
 
     protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        var preferredId = e.Parameter is Guid id ? id : (Guid?)null;
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.LoadLibraryAsync(preferredId);
-            if (preferredId.HasValue)
-            {
-                ViewModel.IsGridView = false;
-            }
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
+        var pid = e.Parameter is Guid id ? id : (Guid?)null;
+        await RunSafe(async () => { await ViewModel.LoadLibraryAsync(pid); if (pid.HasValue) ViewModel.IsGridView = false; });
     }
 
-    public async Task OpenListAsync(Guid listId)
-    {
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.LoadLibraryAsync(listId);
-            ViewModel.IsGridView = false;
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
+    public Task OpenListAsync(Guid id) => RunSafe(async () => { await ViewModel.LoadLibraryAsync(id); ViewModel.IsGridView = false; });
+    private async void OnShowAll(object s, RoutedEventArgs e) { await ViewModel.Editor.SaveNowAsync(); await RunSafe(() => ViewModel.LoadLibraryAsync(preserveSelection: true)); ViewModel.IsGridView = true; }
+    private void OnBackToEditor(object s, RoutedEventArgs e) => ViewModel.IsGridView = false;
+    private void OnClearSearch(object s, RoutedEventArgs e) => ViewModel.ClearSearch();
+    private void OnEnterSelect(object s, RoutedEventArgs e) => ViewModel.IsSelectionMode = true;
+    private void OnExitSelect(object s, RoutedEventArgs e) => ViewModel.IsSelectionMode = false;
+    private void OnSelectAll(object s, RoutedEventArgs e) => ViewModel.SelectAllVisible();
+    private void OnClearSelection(object s, RoutedEventArgs e) => ViewModel.ClearSelection();
+    private async void OnDuplicateSelected(object s, RoutedEventArgs e) => await RunSafe(() => ViewModel.DuplicateSelectedAsync());
+    private async void OnExportSelected(object s, RoutedEventArgs e) { if (ViewModel.HasSelection && await App.Services.FilePicker.PickZipToSaveAsync(ViewModel.GetBatchExportSuggestedName()) is { } f) await RunSafe(() => ViewModel.ExportSelectedAsync(f.Path)); }
+    private async void OnDeleteSelected(object s, RoutedEventArgs e) { if (ViewModel.HasSelection && await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete selected tier lists?", $"Remove {ViewModel.SelectedCount} selected tier list(s)? Unused assets can be cleaned up later in Settings.")) await RunSafe(() => ViewModel.DeleteSelectedAsync()); }
 
-    private async void OnShowAllListsClick(object sender, RoutedEventArgs e)
+    private async void OnListSelectionChanged(object s, SelectionChangedEventArgs e)
     {
+        if (_suppress || ListSwitcherCombo.SelectedItem is not TierListSummary sum || ViewModel.Editor.Document?.Id == sum.Id) return;
         await ViewModel.Editor.SaveNowAsync();
-        await ViewModel.LoadLibraryAsync(preserveCurrentSelection: true);
-        ViewModel.IsGridView = true;
+        await ViewModel.OpenListAsync(sum.Id);
     }
 
-    private void OnBackToEditorClick(object sender, RoutedEventArgs e)
+    private async void OnNew(object s, RoutedEventArgs e)
     {
-        ViewModel.IsGridView = false;
+        if (await Dialogs.ShowNewListAsync(XamlRoot, await App.Services.TemplateRepository.ListAsync()) is not { } r) return;
+        await RunSafe(() => r.Template is not null ? ViewModel.CreateFromTemplateAsync(r.Template, r.Title, r.Description) : ViewModel.CreateBlankListAsync(r.Title, r.Description, r.BlankLayout));
     }
 
-    private void OnClearSearchClick(object sender, RoutedEventArgs e) => ViewModel.ClearSearch();
-
-    private async void OnListSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressSelectionChange || ListSwitcherCombo.SelectedItem is not TierListSummary summary)
-        {
-            return;
-        }
-
-        if (ViewModel.Editor.Document?.Id == summary.Id)
-        {
-            return;
-        }
-
-        await ViewModel.Editor.SaveNowAsync();
-        await ViewModel.OpenListAsync(summary.Id);
-    }
-
-    private async void OnOpenCardListClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: TierListSummary summary })
-        {
-            return;
-        }
-
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.OpenListAndShowEditorAsync(summary.Id);
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
-
-    private async void OnDuplicateCardListClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: TierListSummary summary })
-        {
-            return;
-        }
-
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.DuplicateListByIdAsync(summary.Id);
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
-
-    private async void OnExportCardListClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: TierListSummary summary })
-        {
-            return;
-        }
-
-        var file = await App.Services.FilePicker.PickZipToSaveAsync(summary.Title);
-        if (file is not null)
-        {
-            await ViewModel.ExportListByIdAsync(summary.Id, file.Path);
-        }
-    }
-
-    private async void OnDeleteCardListClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: TierListSummary summary })
-        {
-            return;
-        }
-
-        if (!await ConfirmDeleteAsync(summary.Title))
-        {
-            return;
-        }
-
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.DeleteListByIdAsync(summary.Id);
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
-
-    private async void OnNewListClick(object sender, RoutedEventArgs e)
-    {
-        var templates = await App.Services.TemplateRepository.ListAsync();
-        var dialog = new NewTierListDialog(templates) { XamlRoot = XamlRoot };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            return;
-        }
-
-        _suppressSelectionChange = true;
-        try
-        {
-            if (dialog.SelectedTemplate is not null)
-            {
-                await ViewModel.CreateFromTemplateAsync(dialog.SelectedTemplate, dialog.ListTitle, dialog.ListDescription);
-            }
-            else
-            {
-                await ViewModel.CreateBlankListAsync(dialog.ListTitle, dialog.ListDescription, dialog.SelectedBlankLayout);
-            }
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
-
-    private async void OnImportClick(object sender, RoutedEventArgs e)
-    {
-        var file = await App.Services.FilePicker.PickZipToOpenAsync();
-        if (file is null)
-        {
-            return;
-        }
-
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.ImportBundleAsync(file.Path);
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
-
-    private async void OnSaveAsTemplateRequested(object? sender, EventArgs e)
-    {
-        var doc = ViewModel.Editor.Document;
-        if (doc is null)
-        {
-            return;
-        }
-
-        var dialog = new SaveAsTemplateDialog(doc.Title, doc.Description, doc.Items.Count) { XamlRoot = XamlRoot };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-        {
-            await ViewModel.SaveCurrentAsTemplateAsync(
-                dialog.TemplateName,
-                dialog.TemplateDescription,
-                dialog.IncludeItems);
-        }
-    }
-
-    private async void OnExportRequested(object? sender, EventArgs e)
-    {
-        var doc = ViewModel.Editor.Document;
-        if (doc is null)
-        {
-            return;
-        }
-
-        var file = await App.Services.FilePicker.PickZipToSaveAsync(doc.Title);
-        if (file is not null)
-        {
-            await ViewModel.ExportCurrentAsync(file.Path);
-        }
-    }
-
-    private async void OnDuplicateListRequested(object? sender, EventArgs e)
-    {
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.DuplicateCurrentListAsync();
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
-
-    private async void OnDeleteListRequested(object? sender, EventArgs e)
-    {
-        var doc = ViewModel.Editor.Document;
-        if (doc is null)
-        {
-            return;
-        }
-
-        if (!await ConfirmDeleteAsync(doc.Title))
-        {
-            return;
-        }
-
-        _suppressSelectionChange = true;
-        try
-        {
-            await ViewModel.DeleteCurrentListAsync();
-        }
-        finally
-        {
-            _suppressSelectionChange = false;
-        }
-    }
-
-    private async Task<bool> ConfirmDeleteAsync(string title)
-    {
-        if (!App.Services.Config.General.ConfirmDelete)
-        {
-            return true;
-        }
-
-        var confirm = new ContentDialog
-        {
-            Title = "Delete tier list?",
-            Content = $"Remove \"{title}\"? Unused assets can be cleaned up later in Settings.",
-            PrimaryButtonText = "Delete",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Close,
-            XamlRoot = XamlRoot
-        };
-        App.Services.ApplyTheme(confirm);
-
-        return await confirm.ShowAsync() == ContentDialogResult.Primary;
-    }
+    private async void OnImport(object s, RoutedEventArgs e) { if (await App.Services.FilePicker.PickZipToOpenAsync() is { } f) await RunSafe(() => ViewModel.ImportBundleAsync(f.Path)); }
+    private async void OnSaveAsTemplate(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await Dialogs.ShowSaveAsTemplateAsync(XamlRoot, d.Title, d.Description, d.Items.Count) is { } r) await ViewModel.SaveAsTemplateAsync(r.Name, r.Description, r.IncludeItems); }
+    private async void OnExportCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await App.Services.FilePicker.PickZipToSaveAsync(d.Title) is { } f) await ViewModel.ExportByIdAsync(d.Id, f.Path); }
+    private async void OnDuplicateCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d) await RunSafe(() => ViewModel.DuplicateByIdAsync(d.Id)); }
+    private async void OnDeleteCurrent(object? s, EventArgs e) { if (ViewModel.Editor.Document is { } d && await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete tier list?", $"Remove \"{d.Title}\"?")) await RunSafe(() => ViewModel.DeleteByIdAsync(d.Id)); }
 }

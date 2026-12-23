@@ -2,462 +2,93 @@
     x:Class="EzTierList.App.Views.TierListEditorControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:vm="using:EzTierList.App.ViewModels"
-    xmlns:layouts="using:EzTierList.App.Views.Layouts">
-
-    <UserControl.Resources>
-        <!-- Reusable minimalist item tile template -->
-        <DataTemplate x:Key="EzItemTileTemplate" x:DataType="vm:TierItemViewModel">
-            <Grid
-                Width="{x:Bind TileDimension, Mode=OneWay}"
-                Background="Transparent"
-                ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}"
-                DoubleTapped="OnItemTileDoubleTapped"
-                Tag="{x:Bind}">
-
-                <Grid.ContextFlyout>
-                    <MenuFlyout>
-                        <MenuFlyoutItem Text="Edit item..." Tag="{x:Bind}" Click="OnEditItemClick">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE70F;" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem
-                            Text="Open file"
-                            Tag="{x:Bind}"
-                            IsEnabled="{x:Bind HasAttachedFile, Mode=OneWay}"
-                            Click="OnOpenItemFileClick">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8E5;" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem
-                            Text="Show in Explorer"
-                            Tag="{x:Bind}"
-                            IsEnabled="{x:Bind HasAttachedFile, Mode=OneWay}"
-                            Click="OnRevealItemFileClick">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE838;" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutSeparator />
-                        <MenuFlyoutItem Text="Move to unranked" Tag="{x:Bind}" Click="OnUnrankItemClick">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74B;" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem Text="Remove" Tag="{x:Bind}" Click="OnRemoveItemClick">
-                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                    </MenuFlyout>
-                </Grid.ContextFlyout>
-
-                <Border
-                    CornerRadius="6"
-                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <!-- Visual preview area -->
-                        <Grid Grid.Row="0" Height="{x:Bind TileDimension, Mode=OneWay}">
-                            <!-- Text-only accent fallback background when no thumbnail -->
-                            <Border
-                                CornerRadius="5"
-                                Background="{x:Bind AccentColorHex, Mode=OneWay, Converter={StaticResource HexToBrush}}"
-                                Opacity="0.22"
-                                Visibility="{x:Bind ShowFallbackGlyph, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-
-                            <!-- Thumbnail image (photo or shell thumbnail) -->
-                            <Image
-                                Source="{x:Bind Thumbnail, Mode=OneWay}"
-                                Stretch="UniformToFill"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center" />
-
-                            <!-- Fallback glyph for text-only or undecodable files -->
-                            <StackPanel
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Spacing="2"
-                                Visibility="{x:Bind ShowFallbackGlyph, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                                <FontIcon
-                                    Glyph="&#xE8A5;"
-                                    FontSize="22"
-                                    Opacity="0.8"
-                                    Visibility="{x:Bind HasAttachedFile, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                <TextBlock
-                                    Text="{x:Bind DisplayLabel, Mode=OneWay}"
-                                    FontSize="12"
-                                    FontWeight="Medium"
-                                    TextAlignment="Center"
-                                    TextWrapping="Wrap"
-                                    MaxLines="3"
-                                    Margin="6,2"
-                                    TextTrimming="CharacterEllipsis"
-                                    Visibility="{x:Bind HasAttachedFile, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
-                            </StackPanel>
-
-                            <!-- File extension badge for non-image files -->
-                            <Border
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Top"
-                                Margin="4"
-                                Padding="5,1"
-                                CornerRadius="4"
-                                Background="#B818181B"
-                                Visibility="{x:Bind ExtensionBadge, Mode=OneWay, Converter={StaticResource NotEmptyStringToVisibility}}">
-                                <TextBlock
-                                    Text="{x:Bind ExtensionBadge, Mode=OneWay}"
-                                    FontSize="9"
-                                    FontWeight="SemiBold"
-                                    Foreground="White" />
-                            </Border>
-                        </Grid>
-
-                        <!-- Optional bottom label -->
-                        <TextBlock
-                            Grid.Row="1"
-                            Text="{x:Bind DisplayLabel, Mode=OneWay}"
-                            FontSize="11"
-                            Padding="5,3,5,4"
-                            TextTrimming="CharacterEllipsis"
-                            MaxLines="1"
-                            HorizontalAlignment="Center"
-                            Visibility="{x:Bind ShowLabel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                    </Grid>
-                </Border>
-            </Grid>
-        </DataTemplate>
-    </UserControl.Resources>
-
+    xmlns:views="using:EzTierList.App.Views"
+    xmlns:vm="using:EzTierList.App.ViewModels">
     <Grid RowSpacing="12">
         <Grid.KeyboardAccelerators>
-            <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoAccelerator" />
-            <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="OnRedoAccelerator" />
+            <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoKey" />
+            <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="OnRedoKey" />
         </Grid.KeyboardAccelerators>
-
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Minimal top toolbar -->
         <Grid Grid.Row="0" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-
-            <Grid Grid.Column="0" ColumnSpacing="10" VerticalAlignment="Center">
+            <Grid ColumnSpacing="10" VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-
-                <!-- Custom tier list icon button -->
-                <Button
-                    Grid.Column="0"
-                    Width="44"
-                    Height="44"
-                    Padding="0"
-                    CornerRadius="8"
-                    VerticalAlignment="Center"
-                    ToolTipService.ToolTip="Click to set or clear list icon">
+                <Button Width="44" Height="44" Padding="0" CornerRadius="8" ToolTipService.ToolTip="Click to set or clear list icon">
                     <Button.Flyout>
-                        <MenuFlyout>
-                            <MenuFlyoutItem Text="Choose custom icon..." Click="OnChooseListIconClick">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEB9F;" /></MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
-                            <MenuFlyoutItem
-                                Text="Clear icon"
-                                IsEnabled="{x:Bind ViewModel.HasIcon, Mode=OneWay}"
-                                Click="OnClearListIconClick">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
+                        <MenuFlyout x:Name="IconMenu">
+                            <MenuFlyoutItem Text="Choose custom icon..." Click="OnChooseIcon" />
+                            <MenuFlyoutItem Text="Clear icon" IsEnabled="{x:Bind ViewModel.HasIcon, Mode=OneWay}" Click="OnClearIcon" />
                         </MenuFlyout>
                     </Button.Flyout>
                     <Grid Width="42" Height="42">
-                        <FontIcon
-                            Glyph="&#xE8FD;"
-                            FontSize="18"
-                            Opacity="0.65"
-                            Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
-                        <Border
-                            CornerRadius="7"
-                            Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                            <Image
-                                Source="{x:Bind ViewModel.IconImage, Mode=OneWay}"
-                                Stretch="UniformToFill" />
+                        <FontIcon Glyph="&#xE8FD;" FontSize="18" Opacity="0.65" Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <Border CornerRadius="7" Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                            <Image Source="{x:Bind ViewModel.IconImage, Mode=OneWay}" Stretch="UniformToFill" />
                         </Border>
                     </Grid>
                 </Button>
-
-                <!-- Inline editable title & description -->
-                <StackPanel Grid.Column="1" Spacing="0" VerticalAlignment="Center">
-                    <TextBox
-                        Style="{StaticResource EzInlineTitleBoxStyle}"
-                        PlaceholderText="Tier list title"
-                        Text="{x:Bind ViewModel.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        MaxWidth="520"
-                        HorizontalAlignment="Left" />
-                    <TextBox
-                        Style="{StaticResource EzInlineDescriptionBoxStyle}"
-                        PlaceholderText="Add a description..."
-                        Text="{x:Bind ViewModel.Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        MaxWidth="520"
-                        HorizontalAlignment="Left" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBox Style="{StaticResource EzInlineTitleBoxStyle}" PlaceholderText="Tier list title" Text="{x:Bind ViewModel.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxWidth="520" HorizontalAlignment="Left" />
+                    <TextBox Style="{StaticResource EzInlineDescriptionBoxStyle}" PlaceholderText="Add a description..." Text="{x:Bind ViewModel.Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxWidth="520" HorizontalAlignment="Left" />
                 </StackPanel>
             </Grid>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Button
-                    Padding="8,6"
-                    ToolTipService.ToolTip="Undo (Ctrl+Z)"
-                    IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}"
-                    Click="OnUndoClick">
-                    <FontIcon Glyph="&#xE7A7;" FontSize="14" />
-                </Button>
-                <Button
-                    Padding="8,6"
-                    ToolTipService.ToolTip="Redo (Ctrl+Y)"
-                    IsEnabled="{x:Bind ViewModel.CanRedo, Mode=OneWay}"
-                    Click="OnRedoClick">
-                    <FontIcon Glyph="&#xE7A6;" FontSize="14" />
-                </Button>
-
-                <!-- Live layout switcher -->
-                <ComboBox
-                    x:Name="LayoutPickerCombo"
-                    Width="148"
-                    ToolTipService.ToolTip="Switch layout (keeps all items)"
-                    SelectedIndex="{x:Bind ViewModel.SelectedLayoutIndex, Mode=TwoWay}">
-                    <ComboBoxItem Content="Classic" />
-                    <ComboBoxItem Content="Pyramid" />
-                    <ComboBoxItem Content="Grid" />
-                    <ComboBoxItem Content="Ranked List" />
-                    <ComboBoxItem Content="Alignment Chart" />
-                    <ComboBoxItem Content="Bracket" />
-                    <ComboBoxItem Content="Spectrum" />
-                    <ComboBoxItem Content="Quadrant Chart" />
+                <Button Padding="8,6" ToolTipService.ToolTip="Undo (Ctrl+Z)" IsEnabled="{x:Bind ViewModel.CanUndo, Mode=OneWay}" Click="OnUndo"><FontIcon Glyph="&#xE7A7;" FontSize="14" /></Button>
+                <Button Padding="8,6" ToolTipService.ToolTip="Redo (Ctrl+Y)" IsEnabled="{x:Bind ViewModel.CanRedo, Mode=OneWay}" Click="OnRedo"><FontIcon Glyph="&#xE7A6;" FontSize="14" /></Button>
+                <ComboBox Width="148" ToolTipService.ToolTip="Switch layout (keeps all items)" SelectedIndex="{x:Bind ViewModel.SelectedLayoutIndex, Mode=TwoWay}">
+                    <ComboBoxItem Content="Classic" /><ComboBoxItem Content="Pyramid" /><ComboBoxItem Content="Grid" /><ComboBoxItem Content="Ranked List" />
+                    <ComboBoxItem Content="Alignment Chart" /><ComboBoxItem Content="Bracket" /><ComboBoxItem Content="Spectrum" /><ComboBoxItem Content="Quadrant Chart" />
                 </ComboBox>
-
-                <!-- Contextual layout options -->
-                <Button
-                    x:Name="LayoutOptionsBtn"
-                    Padding="8,6"
-                    ToolTipService.ToolTip="Layout options"
-                    Visibility="{x:Bind ViewModel.SupportsLayoutOptions, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                    Click="OnLayoutOptionsClick">
-                    <FontIcon Glyph="&#xE9E9;" FontSize="14" />
-                </Button>
-
-                <Button
-                    Content="{x:Bind ViewModel.AddTierButtonLabel, Mode=OneWay}"
-                    Visibility="{x:Bind ViewModel.SupportsAddTier, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                    Click="OnAddTierClick" />
-                <Button Content="Save as Template" Click="OnSaveAsTemplateClick" />
-                <Button Style="{StaticResource AccentButtonStyle}" Content="Export .zip" Click="OnExportClick" />
+                <Button Padding="8,6" ToolTipService.ToolTip="Layout options" Visibility="{x:Bind ViewModel.SupportsLayoutOptions, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnLayoutOptions"><FontIcon Glyph="&#xE9E9;" FontSize="14" /></Button>
+                <Button Content="{x:Bind ViewModel.AddTierButtonLabel, Mode=OneWay}" Visibility="{x:Bind ViewModel.SupportsAddTier, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnAddTier" />
+                <Button Content="Save as Template" Click="OnSaveAsTemplate" />
+                <Button Style="{StaticResource AccentButtonStyle}" Content="Export .zip" Click="OnExport" />
                 <Button Padding="8,6" ToolTipService.ToolTip="More list actions">
                     <FontIcon Glyph="&#xE712;" FontSize="14" />
                     <Button.Flyout>
-                        <MenuFlyout>
-                            <MenuFlyoutItem Text="Reset all items to unranked" Click="OnResetAllClick">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE777;" /></MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
-                            <MenuFlyoutItem Text="Duplicate list" Click="OnDuplicateListClick">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
+                        <MenuFlyout x:Name="MoreMenu">
+                            <MenuFlyoutItem Text="Reset all items to unranked" Click="OnResetAll" />
+                            <MenuFlyoutItem Text="Duplicate list" Click="OnDuplicate" />
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem Text="Delete list" Click="OnDeleteListClick">
-                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Delete list" Click="OnDelete" />
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
             </StackPanel>
         </Grid>
 
-        <!-- Active layout surface -->
-        <Grid Grid.Row="1">
-            <!-- 1. Classic layout -->
-            <ScrollViewer
-                VerticalScrollBarVisibility="Auto"
-                Padding="0,0,4,0"
-                Visibility="{x:Bind ViewModel.IsClassicLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Tiers, Mode=OneWay}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Spacing="6" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
+        <views:LayoutSurface x:Name="Surface" Grid.Row="1" EditItemRequested="OnEditItem" />
 
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:TierRowViewModel">
-                            <Border
-                                Style="{StaticResource EzCardBorderStyle}"
-                                MinHeight="88"
-                                AllowDrop="True"
-                                DragOver="OnTierRowDragOver"
-                                Drop="OnTierRowDrop"
-                                Tag="{x:Bind Id}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Button
-                                        Grid.Column="0"
-                                        Width="{x:Bind LabelWidth, Mode=OneWay}"
-                                        MinHeight="88"
-                                        Padding="8,10"
-                                        VerticalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        VerticalContentAlignment="Center"
-                                        CornerRadius="7,0,0,7"
-                                        BorderThickness="0"
-                                        Background="{x:Bind ColorHex, Mode=OneWay, Converter={StaticResource HexToBrush}}"
-                                        Foreground="{x:Bind ColorHex, Mode=OneWay, Converter={StaticResource HexToContrastBrush}}"
-                                        ToolTipService.ToolTip="Click to edit tier"
-                                        Tag="{x:Bind}"
-                                        Click="OnTierBadgeClick">
-                                        <TextBlock
-                                            Text="{x:Bind Name, Mode=OneWay}"
-                                            FontSize="16"
-                                            FontWeight="SemiBold"
-                                            TextWrapping="Wrap"
-                                            TextAlignment="Center"
-                                            TextTrimming="CharacterEllipsis" />
-                                    </Button>
-
-                                    <GridView
-                                        Grid.Column="1"
-                                        Padding="8,6"
-                                        MinHeight="88"
-                                        ItemsSource="{x:Bind Items, Mode=OneWay}"
-                                        ItemTemplate="{StaticResource EzItemTileTemplate}"
-                                        SelectionMode="None"
-                                        CanDragItems="True"
-                                        CanReorderItems="True"
-                                        AllowDrop="True"
-                                        ScrollViewer.VerticalScrollMode="Disabled"
-                                        ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                        Tag="{x:Bind Id}"
-                                        DragItemsStarting="OnItemsDragStarting"
-                                        DragOver="OnContainerDragOver"
-                                        Drop="OnContainerDrop">
-                                        <GridView.ItemContainerStyle>
-                                            <Style TargetType="GridViewItem">
-                                                <Setter Property="Margin" Value="0,0,6,6" />
-                                                <Setter Property="Padding" Value="0" />
-                                                <Setter Property="MinWidth" Value="0" />
-                                                <Setter Property="MinHeight" Value="0" />
-                                            </Style>
-                                        </GridView.ItemContainerStyle>
-                                    </GridView>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-
-            <!-- 2. Pyramid -->
-            <layouts:PyramidLayoutView
-                x:Name="PyramidView"
-                Visibility="{x:Bind ViewModel.IsPyramidLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                EditItemRequested="OnLayoutEditItemRequested" />
-
-            <!-- 3. Grid -->
-            <layouts:GridLayoutView
-                x:Name="GridViewControl"
-                Visibility="{x:Bind ViewModel.IsGridLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                EditItemRequested="OnLayoutEditItemRequested" />
-
-            <!-- 4. Ranked List -->
-            <layouts:RankedListLayoutView
-                x:Name="RankedListView"
-                Visibility="{x:Bind ViewModel.IsRankedListLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                EditItemRequested="OnLayoutEditItemRequested" />
-
-            <!-- 5. Alignment Chart -->
-            <layouts:AlignmentChartLayoutView
-                x:Name="AlignmentView"
-                Visibility="{x:Bind ViewModel.IsAlignmentChartLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                EditItemRequested="OnLayoutEditItemRequested" />
-
-            <!-- 6. Bracket -->
-            <layouts:BracketLayoutView
-                x:Name="BracketView"
-                Visibility="{x:Bind ViewModel.IsBracketLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                EditItemRequested="OnLayoutEditItemRequested" />
-
-            <!-- 7. Spectrum -->
-            <layouts:SpectrumLayoutView
-                x:Name="SpectrumView"
-                Visibility="{x:Bind ViewModel.IsSpectrumLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                EditItemRequested="OnLayoutEditItemRequested" />
-
-            <!-- 8. Quadrant Chart -->
-            <layouts:QuadrantChartLayoutView
-                x:Name="QuadrantView"
-                Visibility="{x:Bind ViewModel.IsQuadrantChartLayout, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                EditItemRequested="OnLayoutEditItemRequested" />
-        </Grid>
-
-        <!-- Bottom Unranked Pool -->
-        <Border
-            Grid.Row="2"
-            Style="{StaticResource EzCardBorderStyle}"
-            Padding="12,10"
-            AllowDrop="True"
-            DragOver="OnContainerDragOver"
-            Drop="OnUnrankedDrop">
+        <Border x:Name="UnrankedTray" Grid.Row="2" Style="{StaticResource EzCardBorderStyle}" Padding="12,10">
             <StackPanel Spacing="8">
                 <Grid>
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <TextBlock Text="Unranked Pool" FontSize="13" FontWeight="SemiBold" />
-                        <TextBlock
-                            Text="Drop images or files anywhere here"
-                            FontSize="12"
-                            Opacity="0.55"
-                            VerticalAlignment="Center" />
+                        <TextBlock Text="Drop images or files anywhere here" FontSize="12" Opacity="0.55" VerticalAlignment="Center" />
                     </StackPanel>
-
                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
-                        <Button Content="+ Text Item" Click="OnAddTextItemClick" />
-                        <Button Style="{StaticResource AccentButtonStyle}" Content="+ Add Files" Click="OnAddFilesClick" />
+                        <Button Content="+ Text Item" Click="OnAddText" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Content="+ Add Files" Click="OnAddFiles" />
                     </StackPanel>
                 </Grid>
-
                 <Grid MinHeight="88" MaxHeight="180">
-                    <TextBlock
-                        Text="No unranked items. Add files, create a text item, or drag items here."
-                        FontSize="12"
-                        Opacity="0.52"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Visibility="{x:Bind ViewModel.HasUnrankedItems, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
-
-                    <GridView
-                        ItemsSource="{x:Bind ViewModel.UnrankedItems, Mode=OneWay}"
-                        ItemTemplate="{StaticResource EzItemTileTemplate}"
-                        SelectionMode="None"
-                        CanDragItems="True"
-                        CanReorderItems="True"
-                        AllowDrop="True"
-                        ScrollViewer.VerticalScrollBarVisibility="Auto"
-                        Tag="unranked"
-                        DragItemsStarting="OnItemsDragStarting"
-                        DragOver="OnContainerDragOver"
-                        Drop="OnUnrankedDrop">
-                        <GridView.ItemContainerStyle>
-                            <Style TargetType="GridViewItem">
-                                <Setter Property="Margin" Value="0,0,6,6" />
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="MinWidth" Value="0" />
-                                <Setter Property="MinHeight" Value="0" />
-                            </Style>
-                        </GridView.ItemContainerStyle>
-                    </GridView>
+                    <TextBlock Text="No unranked items. Add files, create a text item, or drag items here." FontSize="12" Opacity="0.52" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{x:Bind ViewModel.HasUnrankedItems, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <Grid x:Name="UnrankedHost" />
+                    </ScrollViewer>
                 </Grid>
             </StackPanel>
         </Border>

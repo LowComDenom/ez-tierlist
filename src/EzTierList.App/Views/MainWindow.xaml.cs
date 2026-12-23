@@ -5,6 +5,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
+using Windows.UI;
 using WinRT.Interop;
 
 namespace EzTierList.App.Views;
@@ -13,176 +14,58 @@ public sealed partial class MainWindow : Window
 {
     private readonly AppServices _services;
     private readonly AppWindow _appWindow;
-    private bool _isInitializing = true;
-    private Guid? _pendingOpenListId;
+    private bool _init = true;
 
     public MainWindow(AppServices services)
     {
         _services = services;
         InitializeComponent();
-
-        var hwnd = WindowNative.GetWindowHandle(this);
-        var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
-        _appWindow = AppWindow.GetFromWindowId(windowId);
-
-        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
-        if (File.Exists(iconPath))
-        {
-            _appWindow.SetIcon(iconPath);
-        }
-
+        _appWindow = AppWindow.GetFromWindowId(Win32Interop.GetWindowIdFromWindow(WindowNative.GetWindowHandle(this)));
+        var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+        if (File.Exists(icon)) _appWindow.SetIcon(icon);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-
-        ApplySavedWindowSize();
+        _appWindow.Resize(new SizeInt32(Math.Clamp(_services.Config.Window.Width, 800, 3840), Math.Clamp(_services.Config.Window.Height, 560, 2160)));
         ApplyTheme();
-
         NavView.IsPaneOpen = _services.Config.Window.SidebarExpanded;
         _services.ConfigChanged += (_, _) => DispatcherQueue.TryEnqueue(ApplyTheme);
-        _services.NotificationRequested += OnNotificationRequested;
-        Closed += OnWindowClosed;
+        _services.NotificationRequested += (_, n) => DispatcherQueue.TryEnqueue(() => { StatusInfoBar.Title = n.Title; StatusInfoBar.Message = n.Message; StatusInfoBar.Severity = n.Severity; StatusInfoBar.IsOpen = true; });
+        Closed += (_, _) => { var sz = _appWindow.Size; if (sz.Width >= 800 && sz.Height >= 560) { _services.Config.Window.Width = sz.Width; _services.Config.Window.Height = sz.Height; } _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen; _services.SaveConfig(); };
     }
 
-    public async Task InitializeAsync()
+    public Task InitializeAsync() { _init = false; NavView.SelectedItem = NavView.MenuItems[0]; ContentFrame.Navigate(typeof(ListsWorkspacePage)); return Task.CompletedTask; }
+
+    public void OpenListInWorkspace(Guid id)
     {
-        _isInitializing = false;
         NavView.SelectedItem = NavView.MenuItems[0];
-        ContentFrame.Navigate(typeof(ListsWorkspacePage), _pendingOpenListId);
-        _pendingOpenListId = null;
-        await Task.CompletedTask;
+        if (ContentFrame.Content is ListsWorkspacePage p) _ = p.OpenListAsync(id); else ContentFrame.Navigate(typeof(ListsWorkspacePage), id);
     }
 
-    public void OpenListInWorkspace(Guid listId)
+    public async Task OpenTemplateAsNewListAsync(TierTemplate t, string title, string? desc = null)
     {
-        _pendingOpenListId = listId;
-        NavView.SelectedItem = NavView.MenuItems[0];
-        if (ContentFrame.Content is ListsWorkspacePage page)
-        {
-            _pendingOpenListId = null;
-            _ = page.OpenListAsync(listId);
-        }
-        else
-        {
-            ContentFrame.Navigate(typeof(ListsWorkspacePage), listId);
-            _pendingOpenListId = null;
-        }
-    }
-
-    public async Task OpenTemplateAsNewListAsync(TierTemplate template, string title, string? description = null)
-    {
-        var doc = template.CreateTierList(title);
-        if (!string.IsNullOrWhiteSpace(description))
-        {
-            doc.Description = description.Trim();
-        }
+        var doc = t.CreateTierList(title);
+        if (!string.IsNullOrWhiteSpace(desc)) doc.Description = desc.Trim();
         await _services.TierListRepository.SaveAsync(doc);
         OpenListInWorkspace(doc.Id);
-    }
-
-    private void ApplySavedWindowSize()
-    {
-        var width = Math.Clamp(_services.Config.Window.Width, 800, 3840);
-        var height = Math.Clamp(_services.Config.Window.Height, 560, 2160);
-        _appWindow.Resize(new SizeInt32(width, height));
     }
 
     private void ApplyTheme()
     {
         var theme = _services.GetRequestedTheme();
         RootGrid.RequestedTheme = theme;
-
-        if (_appWindow?.TitleBar is { } titleBar)
-        {
-            switch (theme)
-            {
-                case ElementTheme.Dark:
-                    titleBar.ButtonForegroundColor = Colors.White;
-                    titleBar.ButtonHoverForegroundColor = Colors.White;
-                    titleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(24, 255, 255, 255);
-                    titleBar.ButtonPressedForegroundColor = Colors.White;
-                    titleBar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(40, 255, 255, 255);
-                    titleBar.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(140, 255, 255, 255);
-                    break;
-                case ElementTheme.Light:
-                    titleBar.ButtonForegroundColor = Colors.Black;
-                    titleBar.ButtonHoverForegroundColor = Colors.Black;
-                    titleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(20, 0, 0, 0);
-                    titleBar.ButtonPressedForegroundColor = Colors.Black;
-                    titleBar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(36, 0, 0, 0);
-                    titleBar.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(120, 0, 0, 0);
-                    break;
-                default:
-                    titleBar.ButtonForegroundColor = null;
-                    titleBar.ButtonHoverForegroundColor = null;
-                    titleBar.ButtonHoverBackgroundColor = null;
-                    titleBar.ButtonPressedForegroundColor = null;
-                    titleBar.ButtonPressedBackgroundColor = null;
-                    titleBar.ButtonInactiveForegroundColor = null;
-                    break;
-            }
-        }
+        var tb = _appWindow.TitleBar;
+        if (theme == ElementTheme.Dark) { tb.ButtonForegroundColor = tb.ButtonHoverForegroundColor = tb.ButtonPressedForegroundColor = Colors.White; tb.ButtonHoverBackgroundColor = Color.FromArgb(24, 255, 255, 255); tb.ButtonPressedBackgroundColor = Color.FromArgb(40, 255, 255, 255); tb.ButtonInactiveForegroundColor = Color.FromArgb(140, 255, 255, 255); }
+        else if (theme == ElementTheme.Light) { tb.ButtonForegroundColor = tb.ButtonHoverForegroundColor = tb.ButtonPressedForegroundColor = Colors.Black; tb.ButtonHoverBackgroundColor = Color.FromArgb(20, 0, 0, 0); tb.ButtonPressedBackgroundColor = Color.FromArgb(36, 0, 0, 0); tb.ButtonInactiveForegroundColor = Color.FromArgb(120, 0, 0, 0); }
+        else { tb.ButtonForegroundColor = tb.ButtonHoverForegroundColor = tb.ButtonPressedForegroundColor = tb.ButtonHoverBackgroundColor = tb.ButtonPressedBackgroundColor = tb.ButtonInactiveForegroundColor = null; }
     }
 
-    private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    private void OnNav(NavigationView s, NavigationViewSelectionChangedEventArgs a)
     {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        if (args.IsSettingsSelected)
-        {
-            ContentFrame.Navigate(typeof(SettingsPage));
-            return;
-        }
-
-        if (args.SelectedItemContainer is NavigationViewItem item)
-        {
-            switch (item.Tag as string)
-            {
-                case "lists":
-                    ContentFrame.Navigate(typeof(ListsWorkspacePage), _pendingOpenListId);
-                    _pendingOpenListId = null;
-                    break;
-                case "templates":
-                    ContentFrame.Navigate(typeof(TemplatesPage));
-                    break;
-            }
-        }
+        if (_init) return;
+        if (a.IsSettingsSelected) ContentFrame.Navigate(typeof(SettingsPage));
+        else if ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string == "templates") ContentFrame.Navigate(typeof(TemplatesPage));
+        else ContentFrame.Navigate(typeof(ListsWorkspacePage));
     }
 
-    private void OnPaneStateChanged(NavigationView sender, object args)
-    {
-        if (_isInitializing)
-        {
-            return;
-        }
-
-        _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen;
-        _services.SaveConfig();
-    }
-
-    private void OnNotificationRequested(object? sender, (string Title, string Message, InfoBarSeverity Severity) note)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            StatusInfoBar.Title = note.Title;
-            StatusInfoBar.Message = note.Message;
-            StatusInfoBar.Severity = note.Severity;
-            StatusInfoBar.IsOpen = true;
-        });
-    }
-
-    private void OnWindowClosed(object sender, WindowEventArgs args)
-    {
-        var size = _appWindow.Size;
-        if (size.Width >= 800 && size.Height >= 560)
-        {
-            _services.Config.Window.Width = size.Width;
-            _services.Config.Window.Height = size.Height;
-        }
-
-        _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen;
-        _services.SaveConfig();
-    }
+    private void OnPane(NavigationView s, object a) { if (!_init) { _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen; _services.SaveConfig(); } }
 }

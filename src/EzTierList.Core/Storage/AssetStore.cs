@@ -1,325 +1,178 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using EzTierList.Core.Models;
 
 namespace EzTierList.Core.Storage;
 
+internal static class JsonDefaults
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+    };
+
+    public static async Task WriteAtomicAsync<T>(string path, T value, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = path + ".tmp";
+        await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(value, Options), ct);
+        File.Move(tmp, path, overwrite: true);
+    }
+}
+
 public sealed class AssetStore
 {
-    private readonly string _assetsDirectory;
     private readonly string _indexPath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Dictionary<string, AssetRecord> _index = new(StringComparer.OrdinalIgnoreCase);
     private bool _loaded;
 
-    public string AssetsDirectory => _assetsDirectory;
+    public string AssetsDirectory { get; }
 
     public AssetStore(string dataDirectory)
     {
-        if (string.IsNullOrWhiteSpace(dataDirectory))
-        {
-            throw new ArgumentException("Data directory cannot be empty.", nameof(dataDirectory));
-        }
-
-        _assetsDirectory = Path.Combine(dataDirectory, "assets");
-        _indexPath = Path.Combine(_assetsDirectory, "index.json");
+        if (string.IsNullOrWhiteSpace(dataDirectory)) throw new ArgumentException("Data directory cannot be empty.", nameof(dataDirectory));
+        AssetsDirectory = Path.Combine(dataDirectory, "assets");
+        _indexPath = Path.Combine(AssetsDirectory, "index.json");
     }
 
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
-        try
-        {
-            EnsureLoadedCore();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        try { EnsureLoaded(); } finally { _gate.Release(); }
     }
 
     public async Task<AssetRecord> ImportFileAsync(string sourceFilePath, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath))
-        {
             throw new FileNotFoundException("Source asset file was not found.", sourceFilePath);
-        }
-
-        var originalFileName = Path.GetFileName(sourceFilePath);
-        await using var stream = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        return await ImportStreamAsync(stream, originalFileName, ct);
+        await using var fs = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return await ImportStreamAsync(fs, Path.GetFileName(sourceFilePath), ct);
     }
 
-    public async Task<AssetRecord> ImportStreamAsync(
-        Stream stream,
-        string originalFileName,
-        CancellationToken ct = default)
+    public async Task<AssetRecord> ImportStreamAsync(Stream stream, string originalFileName, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        var safeOriginalName = string.IsNullOrWhiteSpace(originalFileName)
-            ? "asset"
-            : Path.GetFileName(originalFileName);
-        var extension = AssetClassifier.NormalizeExtension(Path.GetExtension(safeOriginalName));
-
-        Directory.CreateDirectory(_assetsDirectory);
-        var tempPath = Path.Combine(_assetsDirectory, $".import-{Guid.NewGuid():N}.tmp");
-
-        string hashHex;
-        long totalBytes = 0;
+        var safeName = string.IsNullOrWhiteSpace(originalFileName) ? "asset" : Path.GetFileName(originalFileName);
+        var ext = AssetClassifier.NormalizeExtension(Path.GetExtension(safeName));
+        Directory.CreateDirectory(AssetsDirectory);
+        var tmp = Path.Combine(AssetsDirectory, $".import-{Guid.NewGuid():N}.tmp");
 
         try
         {
             using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var tempFile = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            long total = 0;
+            await using (var tf = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                var buffer = new byte[81920];
+                var buf = new byte[81920];
                 int read;
-                while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+                while ((read = await stream.ReadAsync(buf, ct)) > 0)
                 {
-                    hasher.AppendData(buffer, 0, read);
-                    await tempFile.WriteAsync(buffer.AsMemory(0, read), ct);
-                    totalBytes += read;
+                    hasher.AppendData(buf, 0, read);
+                    await tf.WriteAsync(buf.AsMemory(0, read), ct);
+                    total += read;
                 }
             }
 
-            hashHex = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
-            var storedFileName = $"{hashHex}{extension}";
-            var destinationPath = Path.Combine(_assetsDirectory, storedFileName);
+            var hash = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
+            var stored = hash + ext;
+            var dest = Path.Combine(AssetsDirectory, stored);
 
             await _gate.WaitAsync(ct);
             try
             {
-                EnsureLoadedCore();
-
-                if (_index.TryGetValue(hashHex, out var existing) &&
-                    File.Exists(Path.Combine(_assetsDirectory, existing.StoredFileName)))
-                {
-                    TryDeleteFile(tempPath);
+                EnsureLoaded();
+                if (_index.TryGetValue(hash, out var existing) && File.Exists(Path.Combine(AssetsDirectory, existing.StoredFileName)))
                     return existing;
-                }
+                if (!File.Exists(dest)) File.Move(tmp, dest, overwrite: true);
 
-                if (File.Exists(destinationPath))
+                var rec = new AssetRecord
                 {
-                    TryDeleteFile(tempPath);
-                }
-                else
-                {
-                    File.Move(tempPath, destinationPath, overwrite: true);
-                }
-
-                var record = new AssetRecord
-                {
-                    Id = hashHex,
-                    OriginalFileName = safeOriginalName,
-                    Extension = extension,
-                    Kind = AssetClassifier.ClassifyExtension(extension),
-                    SizeBytes = totalBytes,
-                    StoredFileName = storedFileName,
-                    AddedAtUtc = DateTimeOffset.UtcNow
+                    Id = hash, OriginalFileName = safeName, Extension = ext,
+                    Kind = AssetClassifier.ClassifyExtension(ext), SizeBytes = total, StoredFileName = stored
                 };
-
-                _index[hashHex] = record;
-                await SaveIndexCoreAsync(ct);
-                return record;
+                _index[hash] = rec;
+                await JsonDefaults.WriteAtomicAsync(_indexPath, _index.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList(), ct);
+                return rec;
             }
-            finally
-            {
-                _gate.Release();
-            }
+            finally { _gate.Release(); }
         }
-        catch
-        {
-            TryDeleteFile(tempPath);
-            throw;
-        }
+        finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
     }
 
     public AssetRecord? TryGetRecord(string? assetId)
     {
-        if (string.IsNullOrWhiteSpace(assetId))
-        {
-            return null;
-        }
-
+        if (string.IsNullOrWhiteSpace(assetId)) return null;
         _gate.Wait();
-        try
-        {
-            EnsureLoadedCore();
-            return _index.GetValueOrDefault(assetId);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        try { EnsureLoaded(); return _index.GetValueOrDefault(assetId); } finally { _gate.Release(); }
     }
 
     public string? GetAssetFilePath(string? assetId)
     {
-        var record = TryGetRecord(assetId);
-        if (record is null)
-        {
-            return null;
-        }
-
-        var fullPath = Path.Combine(_assetsDirectory, record.StoredFileName);
-        return File.Exists(fullPath) ? fullPath : null;
+        if (TryGetRecord(assetId) is not { } rec) return null;
+        var full = Path.Combine(AssetsDirectory, rec.StoredFileName);
+        return File.Exists(full) ? full : null;
     }
 
     public IReadOnlyList<AssetRecord> ListAllRecords()
     {
         _gate.Wait();
-        try
-        {
-            EnsureLoadedCore();
-            return _index.Values.OrderBy(r => r.OriginalFileName, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        try { EnsureLoaded(); return _index.Values.OrderBy(r => r.OriginalFileName, StringComparer.OrdinalIgnoreCase).ToList(); }
+        finally { _gate.Release(); }
     }
 
-    public async Task<(int RemovedCount, long BytesReclaimed)> CleanupOrphanedAssetsAsync(
-        ISet<string> referencedAssetIds,
-        CancellationToken ct = default)
+    public async Task<(int RemovedCount, long BytesReclaimed)> CleanupOrphanedAssetsAsync(ISet<string> referencedAssetIds, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(referencedAssetIds);
-
-        var referenced = new HashSet<string>(referencedAssetIds, StringComparer.OrdinalIgnoreCase);
-
+        var refs = new HashSet<string>(referencedAssetIds, StringComparer.OrdinalIgnoreCase);
         await _gate.WaitAsync(ct);
         try
         {
-            EnsureLoadedCore();
+            EnsureLoaded();
+            int removed = 0; long reclaimed = 0;
+            var keep = _index.Where(k => refs.Contains(k.Key)).Select(k => k.Value.StoredFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            var removedCount = 0;
-            long bytesReclaimed = 0;
-
-            var orphanedIds = _index.Keys.Where(id => !referenced.Contains(id)).ToList();
-            var keepFiles = _index
-                .Where(kvp => referenced.Contains(kvp.Key))
-                .Select(kvp => kvp.Value.StoredFileName)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var id in orphanedIds)
+            foreach (var id in _index.Keys.Where(id => !refs.Contains(id)).ToList())
             {
-                var record = _index[id];
-                var filePath = Path.Combine(_assetsDirectory, record.StoredFileName);
-                if (File.Exists(filePath))
+                var fp = Path.Combine(AssetsDirectory, _index[id].StoredFileName);
+                if (File.Exists(fp))
                 {
-                    try
-                    {
-                        var info = new FileInfo(filePath);
-                        var len = info.Length;
-                        info.Delete();
-                        bytesReclaimed += len;
-                        removedCount++;
-                    }
-                    catch
-                    {
-                        // Skip files locked by an external app.
-                        continue;
-                    }
+                    try { var info = new FileInfo(fp); var len = info.Length; info.Delete(); reclaimed += len; removed++; }
+                    catch { continue; }
                 }
-
                 _index.Remove(id);
             }
-
-            // Also remove stray files not tracked in index.json.
-            if (Directory.Exists(_assetsDirectory))
+            if (Directory.Exists(AssetsDirectory))
             {
-                foreach (var filePath in Directory.EnumerateFiles(_assetsDirectory))
+                foreach (var fp in Directory.EnumerateFiles(AssetsDirectory))
                 {
-                    var fileName = Path.GetFileName(filePath);
-                    if (string.Equals(fileName, "index.json", StringComparison.OrdinalIgnoreCase) ||
-                        fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ||
-                        keepFiles.Contains(fileName))
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        var info = new FileInfo(filePath);
-                        var len = info.Length;
-                        info.Delete();
-                        bytesReclaimed += len;
-                        removedCount++;
-                    }
-                    catch
-                    {
-                        // Ignore locked files.
-                    }
+                    var fn = Path.GetFileName(fp);
+                    if (fn.Equals("index.json", StringComparison.OrdinalIgnoreCase) || fn.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || keep.Contains(fn)) continue;
+                    try { var info = new FileInfo(fp); var len = info.Length; info.Delete(); reclaimed += len; removed++; } catch { }
                 }
             }
-
-            await SaveIndexCoreAsync(ct);
-            return (removedCount, bytesReclaimed);
+            await JsonDefaults.WriteAtomicAsync(_indexPath, _index.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList(), ct);
+            return (removed, reclaimed);
         }
-        finally
-        {
-            _gate.Release();
-        }
+        finally { _gate.Release(); }
     }
 
-    private void EnsureLoadedCore()
+    private void EnsureLoaded()
     {
-        if (_loaded)
-        {
-            return;
-        }
-
-        Directory.CreateDirectory(_assetsDirectory);
-        _index = new Dictionary<string, AssetRecord>(StringComparer.OrdinalIgnoreCase);
-
+        if (_loaded) return;
+        Directory.CreateDirectory(AssetsDirectory);
+        _index = new(StringComparer.OrdinalIgnoreCase);
         if (File.Exists(_indexPath))
         {
             try
             {
-                var json = File.ReadAllText(_indexPath);
-                var records = JsonSerializer.Deserialize<List<AssetRecord>>(json, JsonDefaults.Options);
-                if (records is not null)
-                {
-                    foreach (var record in records)
-                    {
-                        if (!string.IsNullOrWhiteSpace(record.Id))
-                        {
-                            _index[record.Id] = record;
-                        }
-                    }
-                }
+                foreach (var r in JsonSerializer.Deserialize<List<AssetRecord>>(File.ReadAllText(_indexPath), JsonDefaults.Options) ?? [])
+                    if (!string.IsNullOrWhiteSpace(r.Id)) _index[r.Id] = r;
             }
-            catch
-            {
-                // If index is corrupt, start with an empty index without crashing the app.
-                _index = new Dictionary<string, AssetRecord>(StringComparer.OrdinalIgnoreCase);
-            }
+            catch { _index = new(StringComparer.OrdinalIgnoreCase); }
         }
-
         _loaded = true;
-    }
-
-    private async Task SaveIndexCoreAsync(CancellationToken ct)
-    {
-        Directory.CreateDirectory(_assetsDirectory);
-        var tempPath = _indexPath + ".tmp";
-        var json = JsonSerializer.Serialize(_index.Values.OrderBy(r => r.Id, StringComparer.Ordinal).ToList(), JsonDefaults.Options);
-        await File.WriteAllTextAsync(tempPath, json, ct);
-        File.Move(tempPath, _indexPath, overwrite: true);
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch
-        {
-            // Best-effort cleanup.
-        }
     }
 }

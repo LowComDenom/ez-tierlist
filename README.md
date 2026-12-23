@@ -8,17 +8,18 @@ A Windows desktop application for creating, organizing, saving, and sharing tier
 
 ## Features
 
-- **Minimalist WinUI 3 Interface** — Native Windows 11 styling with Mica backdrop, extended title bar, light/dark/system theme support, and custom application icon.
-- **All Lists Grid & Interactive Editor** — Switch seamlessly between a card-based **All Lists** overview grid (showing tier color previews, descriptions, counts, and timestamps) and the full drag-and-drop tier list editor with 50-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
-- **Managed Local Asset Library** — Attach images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.gif`, `.ico`) or arbitrary files (`.pdf`, `.md`, `.toml`, `.txt`, `.csv`, etc.) via file picker or drag-and-drop from Windows Explorer. Assets are copied into a **SHA-256 deduplicated** local store so moving or deleting original files never breaks a list. Double-click any tile with an attached file to open it in its default Windows app, and optionally assign custom cover images to non-image files.
-- **Reusable Templates** — Built-in minimalist seeds (*Classic S–F*, *Compact S–D*, *Priority Matrix*, *5-Star Scale*) plus full custom template creation and editing. Save any tier list as a template (tier structure only, or including items as an unranked starter pool).
-- **Portable `.zip` Export & Import** — Export and import both tier lists and templates as self-contained `.zip` bundles containing a schema-versioned `manifest.json` and an `assets/` folder with only the referenced files.
-- **TOML Configuration** — Human-editable configuration stored at `%LocalAppData%\ez-tierlist\config.toml`, with in-app **Open** and **Reload** controls and safe fallback if a hand-edited file contains syntax errors.
+- **Minimalist WinUI 3 UI** — Native Windows 11 styling with Mica backdrop, custom app icon, light/dark/system themes, and 50-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+- **8 Layouts** — *Classic*, *Pyramid*, *Grid*, *Ranked List*, *Alignment Chart*, *Bracket* (4/8/16), *Spectrum*, and *Quadrant Chart*, with live layout switching.
+- **Library & Batch Actions** — Card grids for **All Lists** and **Templates** with 76×76 custom icons, search, 5 sort modes, and **Select** mode for batch duplicate, delete, and export.
+- **Local Asset Store** — Attach images or any file via picker or drag-and-drop; stored with SHA-256 deduplication and optional custom cover thumbnails.
+- **Reusable Templates** — 11 built-in seeds across all layouts, custom template editing, and save-from-list (structure only or with starter items).
+- **Portable `.zip` Bundles** — Export and import single lists, templates, or multi-item batches with schema validation and deduplicated assets.
+- **TOML Configuration** — Human-editable `%LocalAppData%\ez-tierlist\config.toml` with live reload and safe fallback on syntax errors.
 
 ## Quick Start
 
 1. Build and run the app (or launch the standalone published `EzTierList.App.exe`).
-2. Try importing the included showcase bundle, **`example-tierlist-export.zip`**, via **Import .zip** on the **Lists** or **Templates** page. It exercises image assets (PNG & BMP), non-image attachments with extension badges, a custom PDF cover thumbnail, SHA-256 deduplication across tiers, text-only items, notes, an empty drop-target tier, and unranked pool items.
+2. Try importing the included showcase bundle, **`example-tierlist-export.zip`**, via **Import .zip** on the **Lists** or **Templates** page. It is a `batch` bundle exercising all 8 layouts, 2 reusable templates with starter pools, custom icons, image assets (PNG & BMP), non-image attachments with extension badges, a custom PDF cover thumbnail, SHA-256 deduplication across lists/tiers/templates, text-only items, notes, empty drop-target tiers/ranks, and unranked pool items.
 
 ## Configuration (`config.toml`)
 
@@ -61,7 +62,7 @@ Both tier lists and templates share the same archive layout:
 
 ```text
 <name>.zip
-├── manifest.json       # Schema-versioned JSON ("kind": "tierList" | "template")
+├── manifest.json       # Schema-versioned JSON ("kind": "tierList" | "template" | "batch")
 └── assets/
     └── <sha256><ext>   # Content-addressed files referenced by this bundle
 ```

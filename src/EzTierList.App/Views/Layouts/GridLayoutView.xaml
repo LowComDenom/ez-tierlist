@@ -1,9 +1,0 @@
-<UserControl
-    x:Class="EzTierList.App.Views.Layouts.GridLayoutView"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
-        <Grid x:Name="BucketsGrid" ColumnSpacing="10" RowSpacing="10" />
-    </ScrollViewer>
-</UserControl>

@@ -6,33 +6,12 @@ namespace EzTierList.App.Views;
 
 public sealed partial class SettingsPage : Page
 {
-    public SettingsViewModel ViewModel { get; }
-
-    public SettingsPage()
-    {
-        ViewModel = new SettingsViewModel(App.Services);
-        InitializeComponent();
-        Loaded += (_, _) => ViewModel.LoadFromConfig();
-    }
-
-    public bool HasWarning(string? warning) => !string.IsNullOrWhiteSpace(warning);
-
-    private void OnOpenConfigClick(object sender, RoutedEventArgs e) => ViewModel.OpenConfigFile();
-
-    private async void OnReloadConfigClick(object sender, RoutedEventArgs e) =>
-        await ViewModel.ReloadConfigFromDiskAsync();
-
-    private async void OnChangeDataDirClick(object sender, RoutedEventArgs e)
-    {
-        var folder = await App.Services.FilePicker.PickFolderAsync();
-        if (folder is not null)
-        {
-            await ViewModel.ApplyDataDirAsync(folder.Path);
-        }
-    }
-
-    private void OnOpenDataFolderClick(object sender, RoutedEventArgs e) => ViewModel.OpenDataFolder();
-
-    private async void OnCleanAssetsClick(object sender, RoutedEventArgs e) =>
-        await ViewModel.CleanOrphanedAssetsAsync();
+    public SettingsViewModel ViewModel { get; } = new(App.Services);
+    public SettingsPage() { InitializeComponent(); Loaded += (_, _) => ViewModel.LoadFromConfig(); }
+    public bool HasWarning(string? w) => !string.IsNullOrWhiteSpace(w);
+    private void OnOpenConfig(object s, RoutedEventArgs e) => ViewModel.OpenConfig();
+    private async void OnReloadConfig(object s, RoutedEventArgs e) => await ViewModel.ReloadConfigAsync();
+    private async void OnChangeDir(object s, RoutedEventArgs e) { if (await App.Services.FilePicker.PickFolderAsync() is { } f) await ViewModel.ApplyDataDirAsync(f.Path); }
+    private void OnOpenDir(object s, RoutedEventArgs e) => ViewModel.OpenDataFolder();
+    private async void OnClean(object s, RoutedEventArgs e) => await ViewModel.CleanOrphansAsync();
 }

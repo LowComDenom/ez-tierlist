@@ -29,7 +29,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="TOML Configuration &amp; Storage" FontSize="14" FontWeight="SemiBold" />
+            <TextBlock Text="Configuration and Storage" FontSize="14" FontWeight="SemiBold" />
             <Border Style="{StaticResource EzCardBorderStyle}" Padding="16">
                 <StackPanel Spacing="12">
                     <StackPanel Spacing="2">

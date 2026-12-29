@@ -316,23 +316,65 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(docB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.TierLists[1].Items.Values.Single().AssetId)!));
         Assert.Equal(imgB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.Templates[0].IconAssetId)!));
         Assert.Equal(docB, await File.ReadAllBytesAsync(dstStore.GetAssetFilePath(imp1.Templates[1].StarterItems[0].AssetId)!));
+    }
 
+    [Fact]
+    public async Task ExampleBundle_ImportsCleanlyAndExercisesAllFeatures()
+    {
         var exampleZip = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "example-tierlist-export.zip"));
-        if (File.Exists(exampleZip))
+        Assert.True(File.Exists(exampleZip), $"Expected example bundle at {exampleZip}");
+
+        if (Environment.GetEnvironmentVariable("REGEN_EXAMPLE_BUNDLE") == "1")
+            await ExampleBundleGenerator.RegenerateAsync(exampleZip);
+
+        var exStore = new AssetStore(Sub("ex-check"));
+        var ex = await new BundleArchiveService(exStore).ImportBundleAsync(exampleZip);
+        Assert.Equal((BundleKind.Batch, 0, 8, 2, 11), (ex.Kind, ex.Warnings.Count, ex.TierLists.Count, ex.Templates.Count, ex.ImportedAssetCount));
+        foreach (var l in LayoutMetadata.All) Assert.Contains(ex.TierLists, d => d.Layout == l);
+        Assert.All(ex.TierLists, d => { Assert.False(string.IsNullOrWhiteSpace(d.Category)); Assert.NotNull(d.IconAssetId); });
+
+        var cls = ex.TierLists.Single(d => d.Layout == TierListLayout.Classic);
+        Assert.Equal((6, 13, 3), (cls.Tiers.Count, cls.Items.Count, cls.UnrankedItemIds.Count));
+        Assert.Contains(cls.Tiers, t => t.ItemIds.Count == 0);
+        Assert.Equal((112, AspectRatioPreset.Auto), (cls.LayoutOptions.ItemSize, cls.LayoutOptions.ItemAspectRatio));
+        Assert.Contains(cls.Items.Values, i => !string.IsNullOrWhiteSpace(i.CoverAssetId));
+        var assetRefCounts = cls.Items.Values.Where(i => !string.IsNullOrWhiteSpace(i.AssetId))
+            .GroupBy(i => i.AssetId!, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(assetRefCounts, g => g.Count() >= 2);
+        Assert.Contains(cls.Items.Values, i => i.Label == "");
+        var unrankedIds = cls.UnrankedItemIds.ToHashSet();
+        Assert.Contains(cls.Items.Values, i => !unrankedIds.Contains(i.Id) && i.CustomSize.HasValue);
+        Assert.Contains(cls.Items.Values, i => unrankedIds.Contains(i.Id) && i.CustomSize.HasValue);
+        Assert.Contains(cls.Items.Values, i => string.IsNullOrWhiteSpace(i.AssetId) && !string.IsNullOrWhiteSpace(i.Notes));
+        Assert.Contains(cls.Items.Values, i => string.IsNullOrWhiteSpace(i.AssetId) && string.IsNullOrWhiteSpace(i.Notes));
+
+        var grid = ex.TierLists.Single(d => d.Layout == TierListLayout.Grid);
+        Assert.True(grid.LayoutOptions.ShowGridTierLabels);
+        Assert.Equal((TierAspectRatioPreset.Square, AspectRatioPreset.Landscape), (grid.LayoutOptions.TierAspectRatio, grid.LayoutOptions.ItemAspectRatio));
+        Assert.Contains(grid.Items.Values, i => i.CustomSize.HasValue);
+
+        var pyramid = ex.TierLists.Single(d => d.Layout == TierListLayout.Pyramid);
+        Assert.Equal((AspectRatioPreset.Poster, 120), (pyramid.LayoutOptions.ItemAspectRatio, pyramid.LayoutOptions.ItemSize));
+
+        var ranked = ex.TierLists.Single(d => d.Layout == TierListLayout.RankedList);
+        Assert.Equal(AspectRatioPreset.Wide, ranked.LayoutOptions.ItemAspectRatio);
+        Assert.Contains(ranked.Tiers, t => t.ItemIds.Count == 0);
+
+        var align = ex.TierLists.Single(d => d.Layout == TierListLayout.AlignmentChart);
+        Assert.Equal((TierAspectRatioPreset.Square, false, 9), (align.LayoutOptions.TierAspectRatio, align.LayoutOptions.ShowGridTierLabels, align.Tiers.Count));
+
+        Assert.True(ex.TierLists.Single(d => d.Layout == TierListLayout.Bracket).BracketSlots.ContainsKey("r3_s0"));
+        Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.Spectrum).ItemPositions.Count);
+        Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.QuadrantChart).ItemPositions.Count);
+
+        Assert.All(ex.Templates, t =>
         {
-            var exStore = new AssetStore(Sub("ex-check"));
-            var ex = await new BundleArchiveService(exStore).ImportBundleAsync(exampleZip);
-            Assert.Equal((BundleKind.Batch, 0, 8, 2, 11), (ex.Kind, ex.Warnings.Count, ex.TierLists.Count, ex.Templates.Count, ex.ImportedAssetCount));
-            foreach (var l in LayoutMetadata.All) Assert.Contains(ex.TierLists, d => d.Layout == l);
-            var cls = ex.TierLists.Single(d => d.Layout == TierListLayout.Classic);
-            Assert.Equal((6, 13, 3), (cls.Tiers.Count, cls.Items.Count, cls.UnrankedItemIds.Count));
-            Assert.NotNull(cls.IconAssetId);
-            Assert.Contains(cls.Items.Values, i => !string.IsNullOrWhiteSpace(i.CoverAssetId));
-            Assert.True(ex.TierLists.Single(d => d.Layout == TierListLayout.Bracket).BracketSlots.ContainsKey("r3_s0"));
-            Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.Spectrum).ItemPositions.Count);
-            Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.QuadrantChart).ItemPositions.Count);
-            Assert.All(ex.Templates, t => { Assert.NotNull(t.IconAssetId); Assert.NotEmpty(t.StarterItems); });
-        }
+            Assert.False(string.IsNullOrWhiteSpace(t.Category));
+            Assert.NotNull(t.IconAssetId);
+            Assert.NotEmpty(t.StarterItems);
+        });
+        Assert.Equal(112, ex.Templates.Single(t => t.Layout == TierListLayout.Classic).LayoutOptions.ItemSize);
+        Assert.Equal(AspectRatioPreset.Square, ex.Templates.Single(t => t.Layout == TierListLayout.QuadrantChart).LayoutOptions.ItemAspectRatio);
     }
 
     [Fact]

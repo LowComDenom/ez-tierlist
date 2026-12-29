@@ -18,7 +18,7 @@ A Windows desktop application for creating, organizing, and sharing tier lists.
 ## Quick Start
 
 1. Build and run the app (or launch the standalone published `EzTierList.App.exe`).
-2. Try importing the included showcase bundle, **`example-tierlist-export.zip`**, via **Import .zip** on the **Lists** or **Templates** page. It is a `batch` bundle exercising all 8 layouts, 2 reusable templates with starter pools, custom icons, image assets (PNG & BMP), non-image attachments with extension badges, a custom PDF cover thumbnail, SHA-256 deduplication across lists/tiers/templates, text-only items, notes, empty drop-target tiers/ranks, and unranked pool items.
+2. Try importing the included showcase bundle, **`example-tierlist-export.zip`**, via **Import .zip** on the **Lists** or **Templates** page. It is a `batch` bundle exercising all 8 layouts, 2 reusable templates with starter pools, categories, custom icons, image assets (PNG & BMP), non-image attachments with extension badges, a custom PDF cover thumbnail, SHA-256 deduplication across lists/tiers/templates, item & tier aspect ratios, custom thumbnail sizes, empty-label items, optional grid tier labels, text-only items, notes, empty drop-target tiers/ranks, and unranked pool items.
 
 ## Configuration (`config.toml`)
 

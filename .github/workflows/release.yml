@@ -39,8 +39,18 @@ jobs:
             -p:DebugType=none `
             -p:DebugSymbols=false `
             -o publish/ez-tierlist
-          if (-not (Test-Path publish/ez-tierlist/App.xbf) -or -not (Test-Path publish/ez-tierlist/EzTierList.App.pri)) {
-            throw "Published output is missing compiled WinUI XBF/PRI resources."
+          $files = @(Get-ChildItem -Path publish/ez-tierlist -Recurse -File)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'EzTierList.App.exe') {
+            $names = ($files | ForEach-Object { $_.FullName }) -join ', '
+            throw "Expected a single EzTierList.App.exe in publish/ez-tierlist, found: $names"
+          }
+          $bytes = [System.IO.File]::ReadAllBytes($files[0].FullName)
+          $tailLen = [Math]::Min(524288, $bytes.Length)
+          $tail = [System.Text.Encoding]::UTF8.GetString($bytes, $bytes.Length - $tailLen, $tailLen)
+          foreach ($req in @('EzTierList.App.pri', 'App.xbf', 'AppIcon.ico', 'Microsoft.ui.xaml.dll')) {
+            if (-not $tail.Contains($req)) {
+              throw "Single-file bundle EzTierList.App.exe is missing embedded entry: $req"
+            }
           }
 
       - name: Package Release Zip & Checksum

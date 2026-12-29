@@ -6,11 +6,18 @@
     <RootNamespace>EzTierList.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x64</Platforms>
-    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <SelfContained>true</SelfContained>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
+    <!-- Windows App SDK 2.x requires IncludeAllContentForSelfExtract for DLL SxS redirection -->
+    <NoWarn>$(NoWarn);NETSDK1244</NoWarn>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -38,18 +45,14 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
   </ItemGroup>
 
-  <!-- Unpackaged WinUI 3 dotnet publish does not include compiled .xbf or app .pri files automatically -->
-  <Target Name="IncludeWinUIResourcesInPublish" AfterTargets="ComputeFilesToPublish">
+  <!-- Ensure compiled .xbf files are included before single-file bundling (EnableMsixTooling already includes .pri) -->
+  <Target Name="IncludeWinUIResourcesInPublish"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          BeforeTargets="_HandleFileConflictsForPublish">
     <ItemGroup>
       <_WinUIXbf Include="$(OutDir)**\*.xbf" Exclude="$(OutDir)publish\**\*.xbf;$(PublishDir)**\*.xbf" />
-      <_WinUIPri Include="$(OutDir)$(TargetName).pri" Condition="Exists('$(OutDir)$(TargetName).pri')" />
-      <_WinUIPri Include="$(OutDir)resources.pri" Condition="Exists('$(OutDir)resources.pri')" />
       <ResolvedFileToPublish Include="@(_WinUIXbf)">
         <RelativePath>%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
-        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      </ResolvedFileToPublish>
-      <ResolvedFileToPublish Include="@(_WinUIPri)">
-        <RelativePath>%(Filename)%(Extension)</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       </ResolvedFileToPublish>
     </ItemGroup>

@@ -682,7 +682,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
             var workDir = Path.GetDirectoryName(exePath) ?? AppContext.BaseDirectory;
-            var ico = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+            var ico = Path.Combine(workDir, "Assets", "AppIcon.ico");
             var iconPath = File.Exists(ico) ? ico : exePath;
             var ok = _services.StartMenuShortcut.Create(exePath, workDir, iconPath, "ez-tierlist", out var err);
             HasStartMenuShortcut = _services.StartMenuShortcut.Exists();

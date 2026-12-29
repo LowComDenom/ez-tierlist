@@ -88,11 +88,11 @@ dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj
 # Build WinUI 3 app (Debug x64)
 dotnet build src/EzTierList.App/EzTierList.App.csproj -c Debug -p:Platform=x64
 
-# Publish standalone self-contained executable (Release win-x64)
+# Publish single-file self-contained executable (Release win-x64)
 dotnet publish src/EzTierList.App/EzTierList.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64
 ```
 
-The standalone executable is written to:
+The single-file standalone executable (with all runtimes and UI resources bundled inside) is written to:
 `src\EzTierList.App\bin\x64\Release\net10.0-windows10.0.26100.0\win-x64\publish\EzTierList.App.exe`
 
 ## Repository Layout

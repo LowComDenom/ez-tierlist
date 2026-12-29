@@ -1,7 +1,6 @@
 *Developed using Gemini Neon Orchestrator*
 
-# ez-tierlist
-
+# EzTierList
 A Windows desktop application for creating, organizing, and sharing tier lists.
 
 ![Tier list screen](/screenshots/tier-list.png)

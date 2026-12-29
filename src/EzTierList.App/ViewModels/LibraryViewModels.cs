@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EzTierList.App.Services;
 using EzTierList.Core.Models;
@@ -590,6 +591,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _loading;
 
     public string ConfigFilePath => _services.ConfigService.ConfigFilePath;
+    public string AppVersionText { get; } = ResolveAppVersion();
     [ObservableProperty] public partial string EffectiveDataDirectory { get; set; } = "";
     [ObservableProperty] public partial int SelectedThemeIndex { get; set; }
     [ObservableProperty] public partial int SelectedTileSizeIndex { get; set; } = 1;
@@ -705,5 +707,18 @@ public sealed partial class SettingsViewModel : ObservableObject
         var (n, bytes) = await _services.AssetStore.CleanupOrphanedAssetsAsync(refs);
         RefreshStats();
         _services.Notify("Cleanup complete", n > 0 ? $"Removed {n} unused asset(s) ({bytes / (1024.0 * 1024.0):F2} MB reclaimed)." : "No unused assets found.", InfoBarSeverity.Success);
+    }
+
+    private static string ResolveAppVersion()
+    {
+        var asm = typeof(SettingsViewModel).Assembly;
+        var raw = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            var clean = raw.Split('+')[0].Trim();
+            if (clean.Length > 0) return clean.StartsWith('v') || clean.StartsWith('V') ? $"v{clean[1..]}" : $"v{clean}";
+        }
+        var ver = asm.GetName().Version;
+        return ver is not null ? $"v{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}" : "v1.0.0";
     }
 }

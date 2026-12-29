@@ -63,21 +63,31 @@
 
             <TextBlock Text="About" FontSize="14" FontWeight="SemiBold" />
             <Border Style="{StaticResource EzCardBorderStyle}" Padding="16">
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Image Source="ms-appx:///Assets/AppIcon.png" Width="28" Height="28" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="ez-tierlist" FontWeight="SemiBold" />
-                        <TextBlock Text="Standalone Windows tier list builder" FontSize="12" Opacity="0.62" />
-                    </StackPanel>
-                    <Border Grid.Column="2" Style="{StaticResource EzSmallBadgeBorderStyle}" Padding="10,4" VerticalAlignment="Center">
-                        <TextBlock Text="{x:Bind ViewModel.AppVersionText}" FontSize="12" FontWeight="SemiBold" IsTextSelectionEnabled="True" />
-                    </Border>
-                </Grid>
+                <StackPanel Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="28" Height="28" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="ez-tierlist" FontWeight="SemiBold" />
+                            <TextBlock Text="Standalone Windows tier list builder" FontSize="12" Opacity="0.62" />
+                        </StackPanel>
+                        <Border Grid.Column="2" Style="{StaticResource EzSmallBadgeBorderStyle}" Padding="10,4" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind ViewModel.AppVersionText}" FontSize="12" FontWeight="SemiBold" IsTextSelectionEnabled="True" />
+                        </Border>
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.UpdateStatusText, Mode=OneWay}" FontSize="12" Opacity="0.68" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        <Button Grid.Column="1" Content="{x:Bind ViewModel.UpdateButtonText, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanCheckForUpdate, Mode=OneWay}" Click="OnUpdateApp" />
+                    </Grid>
+                </StackPanel>
             </Border>
         </StackPanel>
     </ScrollViewer>

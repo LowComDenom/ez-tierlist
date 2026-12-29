@@ -602,4 +602,64 @@ public sealed class CoreTests : IDisposable
         Assert.Null(removeErr);
         Assert.False(svc.Exists());
     }
+
+    [Fact]
+    public void ReleaseUpdater_ParsesVersionsAssetsChecksumsAndStagesSingleFileUpdate()
+    {
+        Assert.True(GitHubReleaseUpdater.IsNewerVersion("v1.4.0", "v1.4.1"));
+        Assert.True(GitHubReleaseUpdater.IsNewerVersion("1.4.0+abc123", "1.5.0"));
+        Assert.True(GitHubReleaseUpdater.IsNewerVersion("v1.4.0-beta.1", "v1.4.0"));
+        Assert.False(GitHubReleaseUpdater.IsNewerVersion("v1.4.0", "v1.4.0"));
+        Assert.False(GitHubReleaseUpdater.IsNewerVersion("v1.5.0", "v1.4.9"));
+        Assert.False(GitHubReleaseUpdater.IsNewerVersion("v1.4.0", "v1.4.0-rc.1"));
+
+        const string releaseJson = """
+        {
+          "tag_name": "v1.4.1",
+          "html_url": "https://github.com/LowComDenom/ez-tierlist/releases/tag/v1.4.1",
+          "assets": [
+            { "name": "example-tierlist-export.zip", "browser_download_url": "https://github.com/LowComDenom/ez-tierlist/releases/download/v1.4.1/example-tierlist-export.zip" },
+            { "name": "ez-tierlist-v1.4.1-win-x64.zip", "browser_download_url": "https://github.com/LowComDenom/ez-tierlist/releases/download/v1.4.1/ez-tierlist-v1.4.1-win-x64.zip" },
+            { "name": "ez-tierlist-v1.4.1-win-x64.zip.sha256", "browser_download_url": "https://github.com/LowComDenom/ez-tierlist/releases/download/v1.4.1/ez-tierlist-v1.4.1-win-x64.zip.sha256" }
+          ]
+        }
+        """;
+        var info = GitHubReleaseUpdater.ParseLatestReleaseJson(releaseJson);
+        Assert.NotNull(info);
+        Assert.Equal("v1.4.1", info.VersionText);
+        Assert.Equal("ez-tierlist-v1.4.1-win-x64.zip", info.AssetName);
+        Assert.EndsWith(".zip.sha256", info.ChecksumUrl);
+
+        var installDir = Sub("upd-install");
+        var currentExe = Path.Combine(installDir, "EzTierList.App.exe");
+        File.WriteAllBytes(currentExe, [0x4D, 0x5A, 0x00]);
+
+        var zipPath = Path.Combine(_tmp, "release.zip");
+        byte[] newPayload = [0x4D, 0x5A, 0x90, 0x00];
+        using (var z = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            using var es = z.CreateEntry("EzTierList.App.exe").Open();
+            es.Write(newPayload);
+        }
+
+        var goodHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(zipPath))).ToLowerInvariant();
+        Assert.True(GitHubReleaseUpdater.VerifySha256(zipPath, $"{goodHash}  ez-tierlist-v1.4.1-win-x64.zip\n"));
+        Assert.False(GitHubReleaseUpdater.VerifySha256(zipPath, new string('0', 64)));
+
+        var stagedExe = GitHubReleaseUpdater.ExtractAndStageUpdate(zipPath, "ez-tierlist-v1.4.1-win-x64.zip", currentExe, out var multiDir, out var stageRoot);
+        Assert.Null(multiDir);
+        Assert.Equal(currentExe + ".new", stagedExe);
+        Assert.Equal(newPayload, File.ReadAllBytes(stagedExe));
+
+        var script = GitHubReleaseUpdater.BuildApplyScript(currentExe, stagedExe, multiDir, stageRoot);
+        Assert.Contains("move /y", script);
+        Assert.Contains("start \"\" \"%TARGET%\"", script);
+        Assert.Contains("rmdir /s /q", script);
+        if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot, true);
+
+        var slipZip = Path.Combine(_tmp, "slip.zip");
+        using (var z = ZipFile.Open(slipZip, ZipArchiveMode.Create))
+        using (var w = new StreamWriter(z.CreateEntry("../evil.exe").Open())) w.Write("nope");
+        Assert.Throws<InvalidDataException>(() => GitHubReleaseUpdater.ExtractAndStageUpdate(slipZip, "slip.zip", currentExe, out _, out _));
+    }
 }

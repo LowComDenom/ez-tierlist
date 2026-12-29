@@ -170,6 +170,7 @@ public sealed class AppServices
     public FilePickerService FilePicker { get; } = new();
     public ShellLauncherService ShellLauncher { get; } = new();
     public StartMenuShortcutService StartMenuShortcut { get; } = new();
+    public GitHubReleaseUpdater ReleaseUpdater { get; } = new();
     public AssetVisualService AssetVisuals { get; private set; } = null!;
 
     public event EventHandler? ConfigChanged;

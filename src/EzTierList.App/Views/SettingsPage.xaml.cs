@@ -15,4 +15,25 @@ public sealed partial class SettingsPage : Page
     private void OnOpenDir(object s, RoutedEventArgs e) => ViewModel.OpenDataFolder();
     private void OnToggleStartMenuShortcut(object s, RoutedEventArgs e) => ViewModel.ToggleStartMenuShortcut();
     private async void OnClean(object s, RoutedEventArgs e) => await ViewModel.CleanOrphansAsync();
+
+    private async void OnUpdateApp(object s, RoutedEventArgs e)
+    {
+        var latest = await ViewModel.CheckForUpdateAsync();
+        if (latest is null) return;
+        var dlg = new ContentDialog
+        {
+            Title = "Update available",
+            Content = $"Update ez-tierlist from {ViewModel.AppVersionText} to {latest.VersionText}? The app will download the latest GitHub release, replace the executable, and restart.",
+            PrimaryButtonText = "Update & Restart",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = XamlRoot
+        };
+        App.Services.ApplyTheme(dlg);
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && await ViewModel.ApplyUpdateAsync(latest))
+        {
+            App.MainWindow?.Close();
+            Application.Current.Exit();
+        }
+    }
 }

@@ -600,17 +600,30 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial bool ConfirmDelete { get; set; } = true;
     [ObservableProperty] public partial bool OpenLastListOnStartup { get; set; } = true;
     [ObservableProperty] public partial bool HasStartMenuShortcut { get; set; }
+    [ObservableProperty] public partial bool IsUpdating { get; set; }
+    [ObservableProperty] public partial string UpdateStatusText { get; set; } = "";
     [ObservableProperty] public partial string ConfigWarning { get; set; } = "";
     [ObservableProperty] public partial string StorageStatsText { get; set; } = "";
 
     public string StartMenuShortcutButtonText => HasStartMenuShortcut ? "Remove from Start Menu" : "Add to Start Menu";
     public string StartMenuShortcutStatusText => HasStartMenuShortcut ? "Installed in Start Menu" : "Not installed in Start Menu";
+    public bool CanCheckForUpdate => !IsUpdating;
+    public bool HasUpdateStatus => !string.IsNullOrWhiteSpace(UpdateStatusText);
+    public string UpdateButtonText => IsUpdating ? "Updating..." : "Update App";
 
     partial void OnHasStartMenuShortcutChanged(bool value)
     {
         OnPropertyChanged(nameof(StartMenuShortcutButtonText));
         OnPropertyChanged(nameof(StartMenuShortcutStatusText));
     }
+
+    partial void OnIsUpdatingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanCheckForUpdate));
+        OnPropertyChanged(nameof(UpdateButtonText));
+    }
+
+    partial void OnUpdateStatusTextChanged(string value) => OnPropertyChanged(nameof(HasUpdateStatus));
 
     public SettingsViewModel(AppServices services) { _services = services; LoadFromConfig(); }
 
@@ -707,6 +720,58 @@ public sealed partial class SettingsViewModel : ObservableObject
         var (n, bytes) = await _services.AssetStore.CleanupOrphanedAssetsAsync(refs);
         RefreshStats();
         _services.Notify("Cleanup complete", n > 0 ? $"Removed {n} unused asset(s) ({bytes / (1024.0 * 1024.0):F2} MB reclaimed)." : "No unused assets found.", InfoBarSeverity.Success);
+    }
+
+    public async Task<GitHubReleaseInfo?> CheckForUpdateAsync()
+    {
+        IsUpdating = true;
+        UpdateStatusText = "Checking GitHub for the latest release...";
+        try
+        {
+            var latest = await _services.ReleaseUpdater.GetLatestReleaseAsync();
+            if (!GitHubReleaseUpdater.IsNewerVersion(AppVersionText, latest.VersionText))
+            {
+                UpdateStatusText = $"You're on the latest version ({AppVersionText}).";
+                _services.Notify("Up to date", $"You are already running {AppVersionText}.", InfoBarSeverity.Informational);
+                return null;
+            }
+            UpdateStatusText = $"Update available: {latest.VersionText}";
+            return latest;
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = "";
+            _services.Notify("Update check failed", ex.Message, InfoBarSeverity.Warning);
+            return null;
+        }
+        finally { IsUpdating = false; }
+    }
+
+    public async Task<bool> ApplyUpdateAsync(GitHubReleaseInfo release)
+    {
+        var exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            _services.Notify("Update failed", "Unable to locate the running executable.", InfoBarSeverity.Error);
+            return false;
+        }
+
+        IsUpdating = true;
+        try
+        {
+            var progress = new Progress<string>(msg => UpdateStatusText = msg);
+            var scriptPath = await _services.ReleaseUpdater.DownloadAndStageReleaseAsync(release, exePath, progress);
+            UpdateStatusText = "Restarting to finish update...";
+            GitHubReleaseUpdater.LaunchApplyScript(scriptPath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            IsUpdating = false;
+            UpdateStatusText = "";
+            _services.Notify("Update failed", ex.Message, InfoBarSeverity.Error);
+            return false;
+        }
     }
 
     private static string ResolveAppVersion()

@@ -15,6 +15,10 @@ public sealed partial class MainWindow : Window
     private readonly AppServices _services;
     private readonly AppWindow _appWindow;
     private bool _init = true;
+    private bool _windowReady;
+    private bool _applyingWindowConfig;
+    private bool _userResized;
+    private SizeInt32? _lastRestoredSize;
     private bool _paneWasOpen = true;
 
     public MainWindow(AppServices services)
@@ -26,20 +30,54 @@ public sealed partial class MainWindow : Window
         if (File.Exists(icon)) _appWindow.SetIcon(icon);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        _appWindow.Resize(new SizeInt32(Math.Clamp(_services.Config.Window.Width, 800, 3840), Math.Clamp(_services.Config.Window.Height, 560, 2160)));
+        ApplyWindowConfig();
         ApplyTheme();
-        NavView.IsPaneOpen = _services.Config.Window.SidebarExpanded;
+        _appWindow.Changed += (_, a) =>
+        {
+            if (!a.DidSizeChange || !_windowReady || _applyingWindowConfig) return;
+            if (_appWindow.Presenter is OverlappedPresenter { State: not OverlappedPresenterState.Restored }) return;
+            var sz = _appWindow.Size;
+            if (sz.Width >= 400 && sz.Height >= 300 &&
+                (sz.Width != _services.Config.Window.Width || sz.Height != _services.Config.Window.Height))
+            {
+                _lastRestoredSize = sz;
+                _userResized = true;
+            }
+        };
         _services.ConfigChanged += (_, _) => DispatcherQueue.TryEnqueue(ApplyTheme);
+        _services.ConfigReloaded += (_, _) => DispatcherQueue.TryEnqueue(ApplyWindowConfig);
         _services.FocusModeChanged += (_, enabled) => DispatcherQueue.TryEnqueue(() =>
         {
             if (enabled) { _paneWasOpen = NavView.IsPaneOpen; NavView.IsPaneVisible = false; }
             else { NavView.IsPaneVisible = true; NavView.IsPaneOpen = _paneWasOpen; }
         });
         _services.NotificationRequested += (_, n) => DispatcherQueue.TryEnqueue(() => { StatusInfoBar.Title = n.Title; StatusInfoBar.Message = n.Message; StatusInfoBar.Severity = n.Severity; StatusInfoBar.IsOpen = true; });
-        Closed += (_, _) => { var sz = _appWindow.Size; if (sz.Width >= 800 && sz.Height >= 560) { _services.Config.Window.Width = sz.Width; _services.Config.Window.Height = sz.Height; } _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen; _services.SaveConfig(); };
+        Closed += (_, _) =>
+        {
+            var dirty = false;
+            if (_userResized && _lastRestoredSize is { } sz)
+            {
+                _services.Config.Window.Width = sz.Width;
+                _services.Config.Window.Height = sz.Height;
+                dirty = true;
+            }
+            if (_services.Config.Window.SidebarExpanded != NavView.IsPaneOpen)
+            {
+                _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen;
+                dirty = true;
+            }
+            if (dirty) _services.SaveConfig();
+        };
     }
 
-    public Task InitializeAsync() { _init = false; NavView.SelectedItem = NavView.MenuItems[0]; ContentFrame.Navigate(typeof(ListsWorkspacePage)); return Task.CompletedTask; }
+    public Task InitializeAsync()
+    {
+        _init = false;
+        NavView.SelectedItem = NavView.MenuItems[0];
+        ContentFrame.Navigate(typeof(ListsWorkspacePage));
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _windowReady = true);
+        return Task.CompletedTask;
+    }
 
     public void OpenListInWorkspace(Guid id)
     {
@@ -54,6 +92,24 @@ public sealed partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(category)) doc.Category = category.Trim();
         await _services.TierListRepository.SaveAsync(doc);
         OpenListInWorkspace(doc.Id);
+    }
+
+    private void ApplyWindowConfig()
+    {
+        _applyingWindowConfig = true;
+        try
+        {
+            var width = Math.Clamp(_services.Config.Window.Width, 400, 7680);
+            var height = Math.Clamp(_services.Config.Window.Height, 300, 4320);
+            _appWindow.Resize(new SizeInt32(width, height));
+            NavView.IsPaneOpen = _services.Config.Window.SidebarExpanded;
+            _userResized = false;
+            _lastRestoredSize = null;
+        }
+        finally
+        {
+            _applyingWindowConfig = false;
+        }
     }
 
     private void ApplyTheme()
@@ -76,5 +132,12 @@ public sealed partial class MainWindow : Window
         else ContentFrame.Navigate(typeof(ListsWorkspacePage));
     }
 
-    private void OnPane(NavigationView s, object a) { if (!_init) { _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen; _services.SaveConfig(); } }
+    private void OnPane(NavigationView s, object a)
+    {
+        if (_windowReady && !_applyingWindowConfig && _services.Config.Window.SidebarExpanded != NavView.IsPaneOpen)
+        {
+            _services.Config.Window.SidebarExpanded = NavView.IsPaneOpen;
+            _services.SaveConfig();
+        }
+    }
 }

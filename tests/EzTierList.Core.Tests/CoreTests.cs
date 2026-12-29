@@ -39,6 +39,16 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(("Top", "#FF0000"), (loaded.DefaultTiers[0].Name, loaded.DefaultTiers[0].Color));
         Assert.Equal(cfg.General.DataDir, svc.ResolveDataDirectory(loaded));
 
+        cfg.Window = new() { Width = 640, Height = 480, SidebarExpanded = true };
+        svc.Save(cfg);
+        var smallWindow = svc.Load().Config;
+        Assert.Equal((640, 480), (smallWindow.Window.Width, smallWindow.Window.Height));
+
+        cfg.Window = new() { Width = 5120, Height = 1440, SidebarExpanded = false };
+        svc.Save(cfg);
+        var wideWindow = svc.Load().Config;
+        Assert.Equal((5120, 1440), (wideWindow.Window.Width, wideWindow.Window.Height));
+
         const string broken = "[general\nbroken = == syntax";
         File.WriteAllText(path, broken);
         var fb = svc.Load();

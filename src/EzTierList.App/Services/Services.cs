@@ -175,6 +175,7 @@ public sealed class AppServices
     public AssetVisualService AssetVisuals { get; private set; } = null!;
 
     public event EventHandler? ConfigChanged;
+    public event EventHandler? ConfigReloaded;
     public event EventHandler<(string Title, string Message, InfoBarSeverity Severity)>? NotificationRequested;
     public bool IsFocusMode { get; private set; }
     public event EventHandler<bool>? FocusModeChanged;
@@ -188,7 +189,12 @@ public sealed class AppServices
 
     public async Task InitializeAsync() => await LoadAndBuildAsync();
 
-    public async Task ReloadConfigAsync() { await LoadAndBuildAsync(); ConfigChanged?.Invoke(this, EventArgs.Empty); }
+    public async Task ReloadConfigAsync()
+    {
+        await LoadAndBuildAsync();
+        ConfigChanged?.Invoke(this, EventArgs.Empty);
+        ConfigReloaded?.Invoke(this, EventArgs.Empty);
+    }
 
     public void SaveConfig()
     {

@@ -226,8 +226,12 @@ public sealed partial class ListsWorkspaceViewModel : ObservableObject
         if (await _services.TierListRepository.GetAsync(id) is not { } doc) return;
         SelectedSummary = Lists.FirstOrDefault(s => s.Id == id) ?? doc.ToSummary();
         await Editor.LoadDocumentAsync(doc);
-        _services.Config.General.LastOpenedListId = id.ToString("D");
-        _services.SaveConfig();
+        var idText = id.ToString("D");
+        if (!string.Equals(_services.Config.General.LastOpenedListId, idText, StringComparison.OrdinalIgnoreCase))
+        {
+            _services.Config.General.LastOpenedListId = idText;
+            _services.SaveConfig();
+        }
         RaiseView();
     }
 

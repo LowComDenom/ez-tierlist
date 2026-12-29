@@ -29,8 +29,8 @@ public sealed class AppConfig
         Appearance.Theme = Appearance.Theme?.Trim().ToLowerInvariant() is "light" or "dark" ? Appearance.Theme.Trim().ToLowerInvariant() : "system";
         Appearance.TileSize = Appearance.TileSize?.Trim().ToLowerInvariant() is "compact" or "large" ? Appearance.TileSize.Trim().ToLowerInvariant() : "medium";
         Appearance.TierLabelWidth = Math.Clamp(Appearance.TierLabelWidth, 56, 220);
-        Window.Width = Math.Clamp(Window.Width, 800, 3840);
-        Window.Height = Math.Clamp(Window.Height, 560, 2160);
+        Window.Width = Math.Clamp(Window.Width, 400, 7680);
+        Window.Height = Math.Clamp(Window.Height, 300, 4320);
         DefaultTiers = DefaultTiers.Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Name))
             .Select(t => new TierDefinition { Name = t.Name.Trim(), Color = string.IsNullOrWhiteSpace(t.Color) ? "#8A8F98" : t.Color.Trim() }).ToList();
         if (DefaultTiers.Count == 0) DefaultTiers = CreateDefault().DefaultTiers;

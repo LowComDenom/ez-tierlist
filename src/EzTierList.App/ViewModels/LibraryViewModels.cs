@@ -601,6 +601,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial bool OpenLastListOnStartup { get; set; } = true;
     [ObservableProperty] public partial bool HasStartMenuShortcut { get; set; }
     [ObservableProperty] public partial bool IsUpdating { get; set; }
+    [ObservableProperty] public partial GitHubReleaseInfo? AvailableUpdate { get; set; }
     [ObservableProperty] public partial string UpdateStatusText { get; set; } = "";
     [ObservableProperty] public partial string ConfigWarning { get; set; } = "";
     [ObservableProperty] public partial string StorageStatsText { get; set; } = "";
@@ -609,13 +610,17 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string StartMenuShortcutStatusText => HasStartMenuShortcut ? "Installed in Start Menu" : "Not installed in Start Menu";
     public bool CanCheckForUpdate => !IsUpdating;
     public bool HasUpdateStatus => !string.IsNullOrWhiteSpace(UpdateStatusText);
-    public string UpdateButtonText => IsUpdating ? "Updating..." : "Update App";
+    public string UpdateButtonText => IsUpdating
+        ? (AvailableUpdate is not null ? "Updating..." : "Checking...")
+        : (AvailableUpdate is not null ? "Update" : "Check for updates");
 
     partial void OnHasStartMenuShortcutChanged(bool value)
     {
         OnPropertyChanged(nameof(StartMenuShortcutButtonText));
         OnPropertyChanged(nameof(StartMenuShortcutStatusText));
     }
+
+    partial void OnAvailableUpdateChanged(GitHubReleaseInfo? value) => OnPropertyChanged(nameof(UpdateButtonText));
 
     partial void OnIsUpdatingChanged(bool value)
     {
@@ -639,6 +644,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             SelectedThemeIndex = c.Appearance.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
             SelectedTileSizeIndex = (int)c.GetTileSizeEnum();
             HasStartMenuShortcut = _services.StartMenuShortcut.Exists();
+            AvailableUpdate = _services.AvailableUpdate;
+            if (AvailableUpdate is { } avail && string.IsNullOrWhiteSpace(UpdateStatusText))
+                UpdateStatusText = $"Update available: {avail.VersionText}";
             RefreshStats();
         }
         finally { _loading = false; }
@@ -731,10 +739,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             var latest = await _services.ReleaseUpdater.GetLatestReleaseAsync();
             if (!GitHubReleaseUpdater.IsNewerVersion(AppVersionText, latest.VersionText))
             {
+                AvailableUpdate = _services.AvailableUpdate = null;
                 UpdateStatusText = $"You're on the latest version ({AppVersionText}).";
                 _services.Notify("Up to date", $"You are already running {AppVersionText}.", InfoBarSeverity.Informational);
                 return null;
             }
+            AvailableUpdate = _services.AvailableUpdate = latest;
             UpdateStatusText = $"Update available: {latest.VersionText}";
             return latest;
         }
@@ -768,7 +778,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             IsUpdating = false;
-            UpdateStatusText = "";
+            UpdateStatusText = AvailableUpdate is { } avail ? $"Update available: {avail.VersionText}" : "";
             _services.Notify("Update failed", ex.Message, InfoBarSeverity.Error);
             return false;
         }

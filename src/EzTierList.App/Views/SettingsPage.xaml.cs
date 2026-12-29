@@ -18,12 +18,12 @@ public sealed partial class SettingsPage : Page
 
     private async void OnUpdateApp(object s, RoutedEventArgs e)
     {
-        var latest = await ViewModel.CheckForUpdateAsync();
+        var latest = ViewModel.AvailableUpdate ?? await ViewModel.CheckForUpdateAsync();
         if (latest is null) return;
         var dlg = new ContentDialog
         {
             Title = "Update available",
-            Content = $"Update ez-tierlist from {ViewModel.AppVersionText} to {latest.VersionText}? The app will download the latest GitHub release, replace the executable, and restart.",
+            Content = $"Update from {ViewModel.AppVersionText} to {latest.VersionText} and restart?",
             PrimaryButtonText = "Update & Restart",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,

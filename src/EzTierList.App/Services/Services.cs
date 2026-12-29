@@ -171,6 +171,7 @@ public sealed class AppServices
     public ShellLauncherService ShellLauncher { get; } = new();
     public StartMenuShortcutService StartMenuShortcut { get; } = new();
     public GitHubReleaseUpdater ReleaseUpdater { get; } = new();
+    public GitHubReleaseInfo? AvailableUpdate { get; set; }
     public AssetVisualService AssetVisuals { get; private set; } = null!;
 
     public event EventHandler? ConfigChanged;

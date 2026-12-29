@@ -10,11 +10,11 @@ A Windows desktop application for creating, organizing, and sharing tier lists.
 
 - **WinUI 3 UI** — Native Windows 11 styling with Mica backdrop and light/dark/system themes.
 - **8 Layouts** — *Classic*, *Pyramid*, *Grid*, *Ranked List*, *Alignment Chart*, *Bracket* (4/8/16), *Spectrum*, and *Quadrant Chart*, with live layout switching.
-- **Library & Batch Actions** — Card grids for **All Lists** and **Templates** with 76×76 custom icons, search, 5 sort modes, and **Select** mode for batch duplicate, delete, and export.
+- **Library & Batch Actions** — Card grids for **All Lists** and **Templates** with custom icons, search, 5 sort modes, and **Select** mode for batch duplicate, delete, and export.
 - **Local Asset Store** — Attach images or any file via picker or drag-and-drop; stored with SHA-256 deduplication and optional custom cover thumbnails.
-- **Reusable Templates** — 11 built-in seeds across all layouts, custom template editing, and save-from-list (structure only or with starter items).
+- **Reusable Templates** — Built-in templates for all layouts, custom template editing, and save-from-list (structure only or with starter items).
 - **Portable `.zip` Bundles** — Export and import single lists, templates, or multi-item batches with schema validation and deduplicated assets.
-- **TOML Configuration** — Human-editable `%LocalAppData%\ez-tierlist\config.toml` with live reload and safe fallback on syntax errors.
+- **TOML Configuration** — `%LocalAppData%\ez-tierlist\config.toml` with live reload and safe fallback on syntax errors.
 
 ## Quick Start
 

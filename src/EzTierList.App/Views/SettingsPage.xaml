@@ -26,13 +26,6 @@
                 <StackPanel Spacing="12">
                     <Grid><TextBlock Text="Confirm before deleting" VerticalAlignment="Center" /><ToggleSwitch HorizontalAlignment="Right" OffContent="Off" OnContent="On" IsOn="{x:Bind ViewModel.ConfirmDelete, Mode=TwoWay}" /></Grid>
                     <Grid><TextBlock Text="Open last tier list on startup" VerticalAlignment="Center" /><ToggleSwitch HorizontalAlignment="Right" OffContent="Off" OnContent="On" IsOn="{x:Bind ViewModel.OpenLastListOnStartup, Mode=TwoWay}" /></Grid>
-                    <Grid>
-                        <StackPanel VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Text="Start Menu shortcut" />
-                            <TextBlock Text="{x:Bind ViewModel.StartMenuShortcutStatusText, Mode=OneWay}" FontSize="12" Opacity="0.62" />
-                        </StackPanel>
-                        <Button HorizontalAlignment="Right" VerticalAlignment="Center" Content="{x:Bind ViewModel.StartMenuShortcutButtonText, Mode=OneWay}" Click="OnToggleStartMenuShortcut" />
-                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -72,8 +65,9 @@
                         </Grid.ColumnDefinitions>
                         <Image Source="ms-appx:///Assets/AppIcon.png" Width="28" Height="28" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock Text="ez-tierlist" FontWeight="SemiBold" />
+                            <TextBlock Text="EzTierList" FontWeight="SemiBold" />
                             <TextBlock Text="Standalone Windows tier list builder" FontSize="12" Opacity="0.62" />
+                            <HyperlinkButton Content="github.com/LowComDenom/ez-tierlist" NavigateUri="https://github.com/LowComDenom/ez-tierlist" Padding="0,2" FontSize="12" />
                         </StackPanel>
                         <Border Grid.Column="2" Style="{StaticResource EzSmallBadgeBorderStyle}" Padding="10,4" VerticalAlignment="Center">
                             <TextBlock Text="{x:Bind ViewModel.AppVersionText}" FontSize="12" FontWeight="SemiBold" IsTextSelectionEnabled="True" />
@@ -85,7 +79,10 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{x:Bind ViewModel.UpdateStatusText, Mode=OneWay}" FontSize="12" Opacity="0.68" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <Button Grid.Column="1" Content="{x:Bind ViewModel.UpdateButtonText, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanCheckForUpdate, Mode=OneWay}" Click="OnUpdateApp" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Content="{x:Bind ViewModel.StartMenuShortcutButtonText, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind ViewModel.StartMenuShortcutStatusText, Mode=OneWay}" Click="OnToggleStartMenuShortcut" />
+                            <Button Content="{x:Bind ViewModel.UpdateButtonText, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.CanCheckForUpdate, Mode=OneWay}" Click="OnUpdateApp" />
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>

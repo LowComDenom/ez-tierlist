@@ -259,7 +259,10 @@ public sealed partial class TierListEditorViewModel : ObservableObject
 
     public Task UpdateLayoutOptionsAsync(Action<LayoutOptions> mutate) => MutateAsync(d =>
     {
+        var prevItemSize = d.LayoutOptions?.ItemSize;
         mutate(d.LayoutOptions ??= new()); d.LayoutOptions.Normalize();
+        if (d.LayoutOptions.ItemSize != prevItemSize)
+            foreach (var item in d.Items.Values) item.CustomSize = null;
         if (d.Layout == TierListLayout.AlignmentChart) d.EnsureAlignmentDimensions();
         else if (d.Layout == TierListLayout.Bracket) d.SetBracketSize(d.LayoutOptions.BracketSize);
         d.Touch(); return true;

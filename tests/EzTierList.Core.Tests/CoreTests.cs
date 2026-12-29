@@ -560,4 +560,27 @@ public sealed class CoreTests : IDisposable
         Assert.Null(WebImageHelper.DetectImageExtension("<!DOCTYPE html><html></html>"u8, "text/html", "https://example.com/pic.png"));
         Assert.Equal("hero.png", WebImageHelper.DeriveFileName(new Uri("https://example.com/pics/hero.png?w=600"), ".png"));
     }
+
+    [Fact]
+    public void ThumbnailSizing_EqualizesHeightAcrossAspectRatios()
+    {
+        const double targetH = 124;
+        foreach (var preset in new[] { AspectRatioPreset.Square, AspectRatioPreset.Portrait, AspectRatioPreset.Poster, AspectRatioPreset.Landscape, AspectRatioPreset.Wide })
+        {
+            var (w, h) = LayoutMetadata.GetTileSize(targetH, preset);
+            Assert.Equal(targetH, h);
+            Assert.True(w > 0);
+        }
+
+        double[] ratios = [0.5, 0.75, 1.0, 1.5, 2.0];
+        var autoWidths = new List<double>();
+        foreach (var r in ratios)
+        {
+            var (w, h) = LayoutMetadata.GetTileSize(targetH, AspectRatioPreset.Auto, r);
+            Assert.Equal(targetH, h);
+            autoWidths.Add(w);
+        }
+        Assert.Equal(autoWidths.Order(), autoWidths);
+        Assert.True(autoWidths[^1] > autoWidths[0]);
+    }
 }

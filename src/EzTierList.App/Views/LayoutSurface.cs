@@ -357,13 +357,11 @@ public sealed class LayoutSurface : ContentControl
             var tier = _vm.Tiers[i];
             var selected = selecting && _vm.IsTierSelected(tier.Id);
             var cardW = pyramid ? Math.Clamp(avail * (count <= 1 ? 1.0 : 0.44 + 0.56 * i / (count - 1)), 280, avail) : double.NaN;
-            var pyrBase = doc.LayoutOptions.ItemSize ?? Math.Min(_vm.TileDimension, 112);
+            var baseH = pyramid ? (doc.LayoutOptions.ItemSize ?? Math.Min(_vm.TileDimension, 112)) : _vm.EffectiveTileDimension;
             var minH = pyramid
-                ? (tierRatio.HasValue ? Math.Clamp(Math.Round(cardW / tierRatio.Value), 72, 360) : Math.Max(96.0, pyrBase + 38))
-                : (tierRatio.HasValue ? Math.Clamp(Math.Round(tier.LabelWidth / tierRatio.Value), 64, 320) : Math.Max(96.0, _vm.EffectiveTileDimension + 12));
-
-            var hasAnyLabel = _vm.ShowItemLabels && tier.Items.Any(it => it.HasLabel);
-            var targetH = Math.Max(56, minH - (pyramid ? 38 : 12) - (hasAnyLabel ? 20 : 0));
+                ? (tierRatio.HasValue ? Math.Clamp(Math.Round(cardW / tierRatio.Value), 72, 360) : Math.Max(72.0, baseH + 44))
+                : (tierRatio.HasValue ? Math.Clamp(Math.Round(tier.LabelWidth / tierRatio.Value), 64, 320) : Math.Max(68.0, baseH + 12));
+            var targetH = doc.LayoutOptions.ItemSize ?? (tierRatio.HasValue ? Math.Max(48, minH - (pyramid ? 44 : 12)) : baseH);
 
             var card = new Border { Style = UiHelpers.Styled(selected ? "EzSelectedCardBorderStyle" : "EzCardBorderStyle"), MinHeight = minH };
             if (pyramid) { card.Width = cardW; card.HorizontalAlignment = HorizontalAlignment.Center; }
@@ -439,8 +437,8 @@ public sealed class LayoutSurface : ContentControl
     {
         var stack = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Left };
         var tierRatio = LayoutMetadata.GetTierAspectRatio(doc.LayoutOptions.TierAspectRatio);
-        var minH = tierRatio.HasValue ? Math.Clamp(Math.Round(82 / tierRatio.Value), 64, 240) : Math.Max(96.0, _vm!.EffectiveTileDimension + 12);
-        var defaultItemH = Math.Max(64, minH - 12);
+        var defaultItemH = doc.LayoutOptions.ItemSize ?? (tierRatio.HasValue ? Math.Clamp(Math.Round(82 / tierRatio.Value) - 12, 56, 228) : _vm!.TileDimension);
+        var minH = tierRatio.HasValue ? Math.Clamp(Math.Round(82 / tierRatio.Value), 64, 240) : Math.Max(68.0, defaultItemH + 12);
         var selecting = _vm!.IsTierSelectionMode;
 
         foreach (var tier in _vm.Tiers)
@@ -483,7 +481,7 @@ public sealed class LayoutSurface : ContentControl
                 else
                 {
                     var itemH = occ.Model.CustomSize ?? defaultItemH;
-                    var (tw, th) = LayoutMetadata.GetTileSizeForHeight(itemH, doc.LayoutOptions.ItemAspectRatio, occ.NaturalAspectRatio, maxWidth: 340);
+                    var (tw, th) = LayoutMetadata.GetTileSizeForHeight(itemH, doc.LayoutOptions.ItemAspectRatio, occ.NaturalAspectRatio, maxWidth: 560);
                     var tb = new Grid { Width = tw, Height = th };
                     var tbBorder = new Border { Style = UiHelpers.Styled("EzSubtlePillBorderStyle") };
                     if (occ.Thumbnail is not null) tbBorder.Child = new Image { Source = occ.Thumbnail, Stretch = Stretch.UniformToFill };
@@ -604,9 +602,9 @@ public sealed class LayoutSurface : ContentControl
         {
             var (tw, th) = it.Model.CustomSize.HasValue
                 ? LayoutMetadata.GetTileSizeForHeight(it.Model.CustomSize.Value, itemAr, it.NaturalAspectRatio, maxWidth: Math.Max(baseDim, estCardW - 20))
-                : single
+                : (single && tierRatio.HasValue && !doc.LayoutOptions.ItemSize.HasValue)
                     ? LayoutMetadata.GetTileSizeForHeight(Math.Max(baseDim, minH - bodyPadOffset - (_vm!.ShowItemLabels && it.HasLabel ? 20 : 0)), itemAr, it.NaturalAspectRatio, maxWidth: Math.Max(baseDim, estCardW - 20))
-                    : LayoutMetadata.GetTileSize(baseDim, itemAr, it.NaturalAspectRatio);
+                    : LayoutMetadata.GetTileSizeForHeight(baseDim, itemAr, it.NaturalAspectRatio, maxWidth: Math.Max(baseDim, estCardW - 20));
             return UiHelpers.BuildTile(it, tw, th, _vm!.ShowItemLabels, _vm, i => EditItemRequested?.Invoke(this, i), nativeDrag: !selecting);
         }).ToList();
 
@@ -677,7 +675,10 @@ public sealed class LayoutSurface : ContentControl
 
         var isTextOnly = occ.Thumbnail is null && !occ.HasAttachedFile;
         var labelOnly = isTextOnly && !occ.HasNotes;
-        var (tw, th) = LayoutMetadata.GetTileSizeForHeight(isChamp ? 60 : 38, doc.LayoutOptions.ItemAspectRatio, occ.NaturalAspectRatio, maxWidth: isChamp ? 96 : 64);
+        var slotH = doc.LayoutOptions.ItemSize.HasValue
+            ? Math.Clamp(Math.Round(doc.LayoutOptions.ItemSize.Value * (isChamp ? 0.55 : 0.36)), 28, isChamp ? 120 : 84)
+            : (isChamp ? 60 : 38);
+        var (tw, th) = LayoutMetadata.GetTileSizeForHeight(slotH, doc.LayoutOptions.ItemAspectRatio, occ.NaturalAspectRatio, maxWidth: Math.Round(slotH * 1.75));
         var row = new Grid { ColumnSpacing = labelOnly ? 0 : 8 };
         row.ColumnDefinitions.Add(new() { Width = new(labelOnly ? 0 : tw) }); row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         if (!labelOnly)

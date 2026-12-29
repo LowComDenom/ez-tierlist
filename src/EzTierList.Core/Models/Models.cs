@@ -188,11 +188,8 @@ public static class LayoutMetadata
     public static double ResolveRatio(AspectRatioPreset p, double? naturalRatio) =>
         GetAspectRatio(p) ?? (naturalRatio is > 0 ? Math.Clamp(naturalRatio.Value, 0.45, 2.4) : 1.0);
 
-    public static (double Width, double Height) GetTileSize(double baseDimension, AspectRatioPreset p, double? naturalRatio = null)
-    {
-        var sr = Math.Sqrt(ResolveRatio(p, naturalRatio));
-        return (Math.Round(baseDimension * sr), Math.Round(baseDimension / sr));
-    }
+    public static (double Width, double Height) GetTileSize(double baseDimension, AspectRatioPreset p, double? naturalRatio = null) =>
+        GetTileSizeForHeight(baseDimension, p, naturalRatio);
 
     public static (double Width, double Height) GetTileSizeForHeight(double targetHeight, AspectRatioPreset p, double? naturalRatio = null, double maxWidth = double.MaxValue)
     {

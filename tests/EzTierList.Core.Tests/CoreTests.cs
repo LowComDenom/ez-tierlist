@@ -583,4 +583,23 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(autoWidths.Order(), autoWidths);
         Assert.True(autoWidths[^1] > autoWidths[0]);
     }
+
+    [Fact]
+    public void StartMenuShortcut_CreatesReadsAndRemovesLnkFile()
+    {
+        var dummyExe = Path.Combine(_tmp, "ez-tierlist-dummy.exe");
+        File.WriteAllBytes(dummyExe, [0x4D, 0x5A]);
+        var lnkPath = Path.Combine(_tmp, "programs", "ez-tierlist.lnk");
+        var svc = new StartMenuShortcutService(lnkPath);
+
+        Assert.False(svc.Exists());
+        Assert.True(svc.Create(dummyExe, _tmp, dummyExe, "ez-tierlist", out var createErr));
+        Assert.Null(createErr);
+        Assert.True(svc.Exists());
+        Assert.Equal(dummyExe, svc.TryReadTargetPath(), ignoreCase: true);
+
+        Assert.True(svc.Remove(out var removeErr));
+        Assert.Null(removeErr);
+        Assert.False(svc.Exists());
+    }
 }

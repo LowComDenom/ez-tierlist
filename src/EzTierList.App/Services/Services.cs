@@ -169,6 +169,7 @@ public sealed class AppServices
     public BundleArchiveService BundleService { get; private set; } = null!;
     public FilePickerService FilePicker { get; } = new();
     public ShellLauncherService ShellLauncher { get; } = new();
+    public StartMenuShortcutService StartMenuShortcut { get; } = new();
     public AssetVisualService AssetVisuals { get; private set; } = null!;
 
     public event EventHandler? ConfigChanged;

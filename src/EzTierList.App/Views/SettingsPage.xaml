@@ -26,6 +26,13 @@
                 <StackPanel Spacing="12">
                     <Grid><TextBlock Text="Confirm before deleting" VerticalAlignment="Center" /><ToggleSwitch HorizontalAlignment="Right" OffContent="Off" OnContent="On" IsOn="{x:Bind ViewModel.ConfirmDelete, Mode=TwoWay}" /></Grid>
                     <Grid><TextBlock Text="Open last tier list on startup" VerticalAlignment="Center" /><ToggleSwitch HorizontalAlignment="Right" OffContent="Off" OnContent="On" IsOn="{x:Bind ViewModel.OpenLastListOnStartup, Mode=TwoWay}" /></Grid>
+                    <Grid>
+                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="Start Menu shortcut" />
+                            <TextBlock Text="{x:Bind ViewModel.StartMenuShortcutStatusText, Mode=OneWay}" FontSize="12" Opacity="0.62" />
+                        </StackPanel>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Center" Content="{x:Bind ViewModel.StartMenuShortcutButtonText, Mode=OneWay}" Click="OnToggleStartMenuShortcut" />
+                    </Grid>
                 </StackPanel>
             </Border>
 

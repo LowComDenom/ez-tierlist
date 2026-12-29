@@ -13,5 +13,6 @@ public sealed partial class SettingsPage : Page
     private async void OnReloadConfig(object s, RoutedEventArgs e) => await ViewModel.ReloadConfigAsync();
     private async void OnChangeDir(object s, RoutedEventArgs e) { if (await App.Services.FilePicker.PickFolderAsync() is { } f) await ViewModel.ApplyDataDirAsync(f.Path); }
     private void OnOpenDir(object s, RoutedEventArgs e) => ViewModel.OpenDataFolder();
+    private void OnToggleStartMenuShortcut(object s, RoutedEventArgs e) => ViewModel.ToggleStartMenuShortcut();
     private async void OnClean(object s, RoutedEventArgs e) => await ViewModel.CleanOrphansAsync();
 }

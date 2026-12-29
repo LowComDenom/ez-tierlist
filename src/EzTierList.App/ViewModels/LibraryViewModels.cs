@@ -597,8 +597,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial double TierLabelWidth { get; set; } = 96;
     [ObservableProperty] public partial bool ConfirmDelete { get; set; } = true;
     [ObservableProperty] public partial bool OpenLastListOnStartup { get; set; } = true;
+    [ObservableProperty] public partial bool HasStartMenuShortcut { get; set; }
     [ObservableProperty] public partial string ConfigWarning { get; set; } = "";
     [ObservableProperty] public partial string StorageStatsText { get; set; } = "";
+
+    public string StartMenuShortcutButtonText => HasStartMenuShortcut ? "Remove from Start Menu" : "Add to Start Menu";
+    public string StartMenuShortcutStatusText => HasStartMenuShortcut ? "Installed in Start Menu" : "Not installed in Start Menu";
+
+    partial void OnHasStartMenuShortcutChanged(bool value)
+    {
+        OnPropertyChanged(nameof(StartMenuShortcutButtonText));
+        OnPropertyChanged(nameof(StartMenuShortcutStatusText));
+    }
 
     public SettingsViewModel(AppServices services) { _services = services; LoadFromConfig(); }
 
@@ -613,6 +623,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             TierLabelWidth = c.Appearance.TierLabelWidth; ConfigWarning = _services.LastConfigWarning ?? "";
             SelectedThemeIndex = c.Appearance.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
             SelectedTileSizeIndex = (int)c.GetTileSizeEnum();
+            HasStartMenuShortcut = _services.StartMenuShortcut.Exists();
             RefreshStats();
         }
         finally { _loading = false; }
@@ -652,6 +663,33 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public void OpenConfig() { if (!_services.ShellLauncher.OpenFile(ConfigFilePath, out var e) && e is not null) _services.Notify("Cannot open config.toml", e, InfoBarSeverity.Warning); }
     public void OpenDataFolder() { if (!_services.ShellLauncher.OpenFolder(_services.DataDirectory, out var e) && e is not null) _services.Notify("Cannot open data folder", e, InfoBarSeverity.Warning); }
+
+    public void ToggleStartMenuShortcut()
+    {
+        if (_services.StartMenuShortcut.Exists())
+        {
+            var ok = _services.StartMenuShortcut.Remove(out var err);
+            HasStartMenuShortcut = _services.StartMenuShortcut.Exists();
+            if (ok) _services.Notify("Start Menu shortcut removed", "Removed ez-tierlist from the Start Menu.", InfoBarSeverity.Informational);
+            else _services.Notify("Could not remove shortcut", err ?? "Unknown error.", InfoBarSeverity.Warning);
+        }
+        else
+        {
+            var exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath))
+            {
+                _services.Notify("Could not add shortcut", "Unable to locate the application executable.", InfoBarSeverity.Warning);
+                return;
+            }
+            var workDir = Path.GetDirectoryName(exePath) ?? AppContext.BaseDirectory;
+            var ico = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+            var iconPath = File.Exists(ico) ? ico : exePath;
+            var ok = _services.StartMenuShortcut.Create(exePath, workDir, iconPath, "ez-tierlist", out var err);
+            HasStartMenuShortcut = _services.StartMenuShortcut.Exists();
+            if (ok) _services.Notify("Start Menu shortcut added", "Added ez-tierlist to the Start Menu.", InfoBarSeverity.Success);
+            else _services.Notify("Could not add shortcut", err ?? "Unknown error.", InfoBarSeverity.Warning);
+        }
+    }
 
     public async Task ReloadConfigAsync()
     {

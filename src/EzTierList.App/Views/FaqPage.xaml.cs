@@ -136,19 +136,19 @@ public sealed partial class FaqPage : Page
             ]),
             new("How do I turn an existing tier list into a template?",
             [
-                "Open the ⋯ menu in the editor toolbar and choose Save as Template. Give it a name, optional description/category, and check Include current items as unranked starter pool if you want future lists made from this template to start with the same items."
+                "Click Save in the editor toolbar and choose Save as Template.... Give it a name, optional description/category, and check Include current items as unranked starter pool if you want future lists made from this template to start with the same items."
             ])
         ]),
         new("Saving, Exporting & Sharing",
         [
             new("How do I save my tier list as a PNG image?",
             [
-                "Click the Save as PNG icon in the editor toolbar and choose where to save the file.",
+                "Click Save in the editor toolbar, choose Save as PNG..., and pick where to save the file.",
                 "PNG export automatically resets temporary zoom/pan and crops tightly to your tier list's content—removing excess empty space on the right so the image is ready to share right away."
             ]),
             new("How do .zip exports and imports work?",
             [
-                "Click Export .zip in the editor (or select multiple lists/templates using Select mode in All Lists or Templates) to create a single portable .zip bundle.",
+                "Click Save → Export as .zip... in the editor (or select multiple lists/templates using Select mode in All Lists or Templates) to create a single portable .zip bundle.",
                 "The bundle packs your tier lists, templates, custom icons, and every attached image or file—avoiding duplicate copies automatically. Anyone running ez-tierlist can click Import .zip to load the bundle cleanly without overwriting their existing lists."
             ])
         ]),

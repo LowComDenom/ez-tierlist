@@ -26,16 +26,16 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Button Width="44" Height="44" Padding="0" CornerRadius="8" ToolTipService.ToolTip="Click to set or clear list icon">
+                <Button Width="80" Height="80" Padding="0" CornerRadius="10" ToolTipService.ToolTip="Click to set or clear list icon">
                     <Button.Flyout>
                         <MenuFlyout x:Name="IconMenu">
                             <MenuFlyoutItem Text="Choose custom icon..." Click="OnChooseIcon" />
                             <MenuFlyoutItem Text="Clear icon" IsEnabled="{x:Bind ViewModel.HasIcon, Mode=OneWay}" Click="OnClearIcon" />
                         </MenuFlyout>
                     </Button.Flyout>
-                    <Grid Width="42" Height="42">
-                        <FontIcon Glyph="&#xE8FD;" FontSize="18" Opacity="0.65" Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
-                        <Border CornerRadius="7" Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <Grid Width="78" Height="78">
+                        <FontIcon Glyph="&#xE8FD;" FontSize="28" Opacity="0.65" Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <Border CornerRadius="9" Visibility="{x:Bind ViewModel.HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                             <Image Source="{x:Bind ViewModel.IconImage, Mode=OneWay}" Stretch="UniformToFill" />
                         </Border>
                     </Grid>
@@ -61,13 +61,29 @@
                 </ComboBox>
                 <Button Padding="7,6" ToolTipService.ToolTip="Layout &amp; aspect ratio options" Visibility="{x:Bind ViewModel.SupportsLayoutOptions, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnLayoutOptions"><FontIcon Glyph="&#xE9E9;" FontSize="13" /></Button>
                 <Button Padding="7,6" ToolTipService.ToolTip="Focus mode (hide everything except tier list)" Click="OnEnterFocus"><FontIcon Glyph="&#xE740;" FontSize="13" /></Button>
-                <Button Padding="7,6" ToolTipService.ToolTip="Save tier list as PNG" Click="OnExportPng"><FontIcon Glyph="&#xEB9F;" FontSize="13" /></Button>
-                <Button Style="{StaticResource AccentButtonStyle}" Content="Export .zip" Click="OnExport" />
+                <Button Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Export .zip, save as PNG, or save as template">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Save" VerticalAlignment="Center" />
+                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="SaveMenu">
+                            <MenuFlyoutItem Text="Export as .zip..." Click="OnExport">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEDE1;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Save as PNG..." Click="OnExportPng">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEB9F;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Text="Save as Template..." Click="OnSaveAsTemplate">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8F1;" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
                 <Button Padding="7,6" ToolTipService.ToolTip="More list actions">
                     <FontIcon Glyph="&#xE712;" FontSize="13" />
                     <Button.Flyout>
                         <MenuFlyout x:Name="MoreMenu">
-                            <MenuFlyoutItem Text="Save as Template" Click="OnSaveAsTemplate" />
                             <MenuFlyoutItem Text="Duplicate list" Click="OnDuplicate" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Text="Delete list" Click="OnDelete" />

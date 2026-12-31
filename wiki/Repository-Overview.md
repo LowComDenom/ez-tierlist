@@ -1,0 +1,150 @@
+# Repository Overview
+
+This page maps out the `ez-tierlist` repository layout, Visual Studio solution structure, architectural boundaries, and runtime file locations.
+
+---
+
+## Directory & File Tree
+
+```text
+ez-tierlist/
+├── .github/
+│   └── workflows/
+│       ├── release.yml                      # GitHub Actions CI/CD: test, single-file publish, verify, release
+│       └── sync-wiki.yml                    # GitHub Actions: mirrors wiki/ to the GitHub Wiki repo on push to main
+├── .gitignore                               # Standard Visual Studio / .NET ignore rules
+├── README.md                                # User-facing overview, config snippet, quick start, build commands
+├── ez-tierlist.sln                          # Visual Studio solution (src/ and tests/ folders)
+├── example-tierlist-export.zip              # Showcase batch bundle exercising all 8 layouts & features
+├── screenshots/
+│   └── tier-list.png                        # README screenshot
+├── wiki/                                    # Source-of-truth Markdown pages synced to the GitHub Wiki
+├── src/
+│   ├── EzTierList.Core/                     # Pure .NET 10 class library (platform-agnostic domain + storage)
+│   │   ├── EzTierList.Core.csproj
+│   │   ├── Config/
+│   │   │   └── TomlConfig.cs                # AppConfig models + TomlConfigService (Tomlyn)
+│   │   ├── Models/
+│   │   │   ├── Models.cs                    # Enums, AssetClassifier, TierItem, TierRow, LayoutOptions, LayoutMetadata, LibraryQuery
+│   │   │   ├── TierListDocument.cs          # Root tier list aggregate, mutations, layout switching, integrity repair
+│   │   │   └── TierTemplate.cs              # Reusable template model & conversion to/from TierListDocument
+│   │   └── Storage/
+│   │       ├── AssetStore.cs                # JsonDefaults atomic writer + SHA-256 deduplicated asset store
+│   │       ├── BundleArchiveService.cs      # Portable .zip export/import (tierList, template, batch) + Zip-Slip guard
+│   │       ├── GitHubReleaseUpdater.cs      # GitHub Releases API check, SHA-256 check, staged .cmd self-updater
+│   │       ├── Repositories.cs              # TierListRepository & TemplateRepository (with 11 built-in seeds)
+│   │       ├── StartMenuShortcutService.cs  # Windows COM IShellLinkW Start Menu .lnk management
+│   │       └── WebImageHelper.cs            # Browser drag/drop HTML/srcset/data-URI parser & image downloader
+│   └── EzTierList.App/                      # Unpackaged WinUI 3 desktop application (.NET 10 Windows)
+│       ├── EzTierList.App.csproj            # Single-file self-contained WinUI 3 project + custom .xbf target
+│       ├── app.manifest                     # Win10/11 compatibility & PerMonitorV2 DPI awareness
+│       ├── App.xaml / App.xaml.cs           # Resource dictionaries, global crash logging, startup lifecycle
+│       ├── Assets/
+│       │   ├── AppIcon.ico                  # Win32 executable & AppWindow icon
+│       │   └── AppIcon.png                  # Titlebar & About card icon
+│       ├── Converters/
+│       │   └── ValueConverters.cs           # Visibility & hex-color IValueConverter implementations
+│       ├── Services/
+│       │   └── Services.cs                  # AppServices, ColorHelperEx, ShellLauncherService, FilePickerService, AssetVisualService
+│       ├── Styles/
+│       │   └── MinimalStyles.xaml           # ThemeResource card, tile, pill, badge, inline TextBox styles
+│       ├── ViewModels/
+│       │   ├── EditorViewModel.cs           # UndoRedoStack<T>, TierItemViewModel, TierRowViewModel, TierListEditorViewModel
+│       │   └── LibraryViewModels.cs         # LibraryCardViewModel, ListsWorkspaceViewModel, TemplatesViewModel, SettingsViewModel
+│       └── Views/
+│           ├── MainWindow.xaml(.cs)         # Mica shell, custom titlebar, NavigationView, InfoBar, window persistence
+│           ├── ListsWorkspacePage.xaml(.cs) # All Lists card grid + active TierListEditorControl host
+│           ├── TemplatesPage.xaml(.cs)      # Templates card grid, search/filter/sort, batch selection
+│           ├── SettingsPage.xaml(.cs)       # Appearance, behavior, config/data paths, Start Menu, updater
+│           ├── FaqPage.xaml(.cs)            # Searchable F.A.Q. accordions and Controls & Shortcuts reference
+│           ├── TierListEditorControl.xaml(.cs) # Header, toolbar, zoom/focus/tier-select bars, unranked tray
+│           ├── LayoutSurface.cs             # Zoom/pan canvas, all 8 layout renderers, pointer drag, PNG export
+│           ├── LibraryCardBuilder.cs        # Shared programmatic card factory for Lists and Templates grids
+│           ├── Dialogs.cs                   # ContentDialog builders (New List, Save Template, Add/Edit Item, Template Editor)
+│           └── UiHelpers.cs                 # EzWrapPanel, drag/drop, browser image drop, item swap, resize grip, tiles
+└── tests/
+    └── EzTierList.Core.Tests/               # xUnit unit test project targeting net10.0
+        ├── EzTierList.Core.Tests.csproj
+        ├── CoreTests.cs                     # 18 xUnit test methods (23 cases) covering Core
+        └── ExampleBundleGenerator.cs        # Utility invoked via REGEN_EXAMPLE_BUNDLE=1 to update example-tierlist-export.zip
+```
+
+---
+
+## Solution Structure (`ez-tierlist.sln`)
+
+`ez-tierlist.sln` organizes three projects under two virtual solution folders (`src` and `tests`):
+
+| Project | Target Framework | Output Type | References |
+| :--- | :--- | :--- | :--- |
+| `EzTierList.Core` | `net10.0` | Class Library | `Tomlyn` |
+| `EzTierList.App` | `net10.0-windows10.0.26100.0` | `WinExe` (x64) | `EzTierList.Core`, `CommunityToolkit.Mvvm`, `Microsoft.WindowsAppSDK` |
+| `EzTierList.Core.Tests` | `net10.0` | Test Library | `EzTierList.Core`, `xUnit`, `Microsoft.NET.Test.Sdk` |
+
+Notice how platform configurations are mapped in the solution file:
+- `EzTierList.Core` and `EzTierList.Core.Tests` always compile as `Any CPU` under both `Any CPU` and `x64` solution platforms.
+- `EzTierList.App` always compiles as `x64` (`<Platforms>x64</Platforms>`, `<RuntimeIdentifier>win-x64</RuntimeIdentifier>`), even when the solution platform is `Any CPU`.
+
+---
+
+## Architectural Design
+
+### 1. Strict Core / UI Separation
+All domain logic, layout conversion math, file persistence, TOML config management, SHA-256 asset storage, `.zip` archiving, browser image downloading, Start Menu COM interop, and GitHub release updating live in **`EzTierList.Core`**.
+
+Because `EzTierList.Core` targets plain `net10.0` with **zero WinUI / WinRT references**, the entire business logic layer can be unit-tested quickly via standard `dotnet test` without spinning up a WinUI dispatcher or MSIX package.
+
+### 2. Service Hub (`AppServices`)
+`EzTierList.App` uses a lightweight, static root service container (`App.Services`, an instance of `AppServices`) instead of a heavy DI container. It owns:
+- `TomlConfigService` and the active `AppConfig`
+- Storage singletons (`AssetStore`, `TierListRepository`, `TemplateRepository`, `BundleArchiveService`) that hot-swap cleanly whenever `data_dir` changes
+- UI integration helpers (`FilePickerService`, `ShellLauncherService`, `StartMenuShortcutService`, `GitHubReleaseUpdater`, `AssetVisualService`)
+- Application-wide events (`ConfigChanged`, `ConfigReloaded`, `NotificationRequested`, `FocusModeChanged`)
+
+### 3. Hybrid XAML + Imperative WinUI Rendering
+The app intentionally splits its UI between declarative XAML and imperative C# UI builders:
+- **Declarative XAML (`{x:Bind}`)** is used for page shells, navigation chrome, toolbars, settings forms, and search/selection bars where controls are static and strongly typed.
+- **Imperative C# builders** (`LayoutSurface`, `LibraryCardBuilder`, `UiHelpers`, `Dialogs`, `FaqPage`) construct dynamic surfaces such as the 8 radically different tier list layouts, draggable/resizable tiles, free-form 1D/2D canvases, and adaptive `ContentDialog` editors. This avoids deeply nested XAML DataTemplateSelectors and makes pointer capture, hit testing, and custom panel wrapping (`EzWrapPanel`) direct and predictable.
+
+### 4. Snapshot-Based Undo/Redo & Debounced Auto-Save
+In `TierListEditorViewModel`, nearly every state change flows through `MutateAsync(Func<TierListDocument, bool> change)`:
+
+```mermaid
+sequenceDiagram
+    participant UI as View / LayoutSurface
+    participant VM as TierListEditorViewModel
+    participant Doc as TierListDocument
+    participant Hist as UndoRedoStack (max 50)
+    participant Repo as TierListRepository
+
+    UI->>VM: User action (move, swap, edit, switch layout...)
+    VM->>Doc: DeepClone() snapshot
+    VM->>Doc: Apply mutation (returns true if changed)
+    VM->>Hist: Push(pre-mutation snapshot)
+    VM->>VM: RebuildAsync() (sync ViewModels & load thumbnails)
+    VM-->>UI: LayoutSurfaceInvalidated -> Re-render
+    VM->>Repo: ScheduleSave() (250ms debounce)
+    Repo->>Repo: NormalizeIntegrity() + WriteAtomicAsync()
+    VM-->>UI: DocumentSaved -> Update ListsWorkspaceViewModel summary
+```
+
+---
+
+## Runtime File Locations
+
+When running on Windows, EzTierList reads and writes the following locations:
+
+| Purpose | Default Path | Notes |
+| :--- | :--- | :--- |
+| **Configuration** | `%LocalAppData%\ez-tierlist\config.toml` | Created with defaults on first launch; never overwritten if a parse error occurs. |
+| **Crash Log** | `%LocalAppData%\ez-tierlist\crash.log` | Appends unhandled XAML, `AppDomain`, and unobserved `Task` exceptions with timestamps and HRESULTs. |
+| **Data Directory** | `%LocalAppData%\ez-tierlist\data\` | Configurable via `general.data_dir` in `config.toml` (supports environment variables like `%OneDrive%\ez-tierlist`). |
+| **Tier Lists** | `<data_dir>\lists\<guid>.json` | One pretty-printed camelCase JSON file per tier list. |
+| **Templates** | `<data_dir>\templates\<guid>.json` | One JSON file per template, plus `.seeded-ids.json` tracking built-in seed state. |
+| **Managed Assets** | `<data_dir>\assets\<sha256><ext>` | Content-addressed files indexed by `<data_dir>\assets\index.json`. |
+| **Start Menu Shortcut** | `%AppData%\Microsoft\Windows\Start Menu\Programs\ez-tierlist.lnk` | Optional; toggled from **Settings → About**. |
+| **Updater Temp Files** | `%TEMP%\ez-tierlist-{dl,update,apply}-<guid>` | Temporary download/staging directories and `.cmd` apply script, self-cleaned after update. |
+
+---
+
+Next: **[Build & Release Setup](Build-and-Release-Setup)**

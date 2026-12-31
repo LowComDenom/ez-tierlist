@@ -1,6 +1,6 @@
 # Data Formats & Storage
 
-EzTierList stores all user data locally using human-readable TOML and JSON files alongside a content-addressed binary asset folder. All persistence operations use **atomic temp-file + move writes** with retry loops so concurrent saves or abrupt crashes cannot leave half-written files.
+EzTierList stores all user data locally. TOML and JSON files alongside a content-addressed binary asset folder. All persistence operations use **atomic temp-file + move writes** with retry loops so concurrent saves or abrupt crashes cannot leave half-written files.
 
 ---
 

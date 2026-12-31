@@ -53,25 +53,3 @@ flowchart TB
     Storage --> Zip
     Storage --> GitHub
 ```
-
----
-
-## Wiki Contents
-
-| Page | What It Covers |
-| :--- | :--- |
-| **[Repository Overview](Repository-Overview)** | Full directory tree, solution structure, architectural layering, runtime file locations, and end-to-end data flows. |
-| **[Build & Release Setup](Build-and-Release-Setup)** | SDK prerequisites, NuGet dependencies, single-file WinUI 3 MSBuild configuration, custom `.xbf` publish target, local commands, and the GitHub Actions release pipeline. |
-| **[Core Library (`EzTierList.Core`)](Core-Library-Source-Code)** | Detailed walkthrough of all domain models, layout conversion algorithms, TOML configuration, SHA-256 `AssetStore`, repositories, `.zip` bundling, browser image ingestion, updater, and COM shortcut service. |
-| **[Desktop App (`EzTierList.App`)](Desktop-App-Source-Code)** | Detailed walkthrough of WinUI 3 bootstrap, `AppServices`, MVVM ViewModels, 50-step Undo/Redo, `LayoutSurface` renderers, drag/drop & resize mechanics, PNG export, dialogs, and pages. |
-| **[Data Formats & Storage](Data-Formats-and-Storage)** | Exact schemas for `config.toml`, tier list JSON, template JSON, `assets/index.json`, and portable `.zip` bundle manifests, plus atomicity and security guarantees. |
-| **[Testing & Showcase Bundle](Testing-and-Example-Bundle)** | xUnit test suite inventory (`EzTierList.Core.Tests`), test isolation patterns, and how `example-tierlist-export.zip` is validated and regenerated. |
-
----
-
-## Quick Links
-
-- **Repository:** [github.com/LowComDenom/ez-tierlist](https://github.com/LowComDenom/ez-tierlist)
-- **Current App Version:** `v1.5.2` (defined in `src/EzTierList.App/EzTierList.App.csproj`, overridden by Git tag in CI releases)
-- **Solution File:** `ez-tierlist.sln`
-- **Showcase Bundle:** `example-tierlist-export.zip` (import via **Import .zip** on the Lists or Templates page to explore all 8 layouts and features)

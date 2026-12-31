@@ -1,6 +1,17 @@
 # Core Library (`EzTierList.Core`)
 
-`src/EzTierList.Core/` is a pure **.NET 10** class library containing all domain models, layout logic, configuration handling, local persistence, archive bundling, web image parsing, self-update mechanics, and Windows shell shortcut integration. Its only external NuGet dependency is `Tomlyn` (`2.11.6`).
+`src/EzTierList.Core/` is a pure **.NET 10** class library containing:
+
+- domain models
+- layout logic
+- configuration handling
+- local persistence
+- archive bundling
+- web image parsing
+- self-update mechanics
+- Windows shell shortcut integration
+
+Its only external NuGet dependency is `Tomlyn` (`2.11.6`).
 
 ---
 

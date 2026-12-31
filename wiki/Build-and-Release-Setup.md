@@ -25,9 +25,9 @@ All three projects enable `<Nullable>enable</Nullable>` and `<ImplicitUsings>ena
 
 ---
 
-## WinUI 3 Unpackaged Single-File Build Configuration
+## Build Configuration
 
-`src/EzTierList.App/EzTierList.App.csproj` is carefully configured to produce a **single, zero-dependency, unpackaged Windows executable (`EzTierList.App.exe`)** without requiring MSIX installation or a pre-installed .NET / Windows App SDK runtime.
+`src/EzTierList.App/EzTierList.App.csproj` is configured to produce a **single, zero-dependency, unpackaged Windows executable (`EzTierList.App.exe`)**.
 
 ### Key MSBuild Properties
 

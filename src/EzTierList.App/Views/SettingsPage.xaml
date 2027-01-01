@@ -26,6 +26,7 @@
                 <StackPanel Spacing="12">
                     <Grid><TextBlock Text="Confirm before deleting" VerticalAlignment="Center" /><ToggleSwitch HorizontalAlignment="Right" OffContent="Off" OnContent="On" IsOn="{x:Bind ViewModel.ConfirmDelete, Mode=TwoWay}" /></Grid>
                     <Grid><TextBlock Text="Open last tier list on startup" VerticalAlignment="Center" /><ToggleSwitch HorizontalAlignment="Right" OffContent="Off" OnContent="On" IsOn="{x:Bind ViewModel.OpenLastListOnStartup, Mode=TwoWay}" /></Grid>
+                    <Grid><TextBlock Text="Include title in exported PNGs" VerticalAlignment="Center" /><ToggleSwitch HorizontalAlignment="Right" OffContent="Off" OnContent="On" IsOn="{x:Bind ViewModel.IncludeTitleInPngExport, Mode=TwoWay}" /></Grid>
                 </StackPanel>
             </Border>
 

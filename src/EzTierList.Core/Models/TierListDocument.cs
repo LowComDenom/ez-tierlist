@@ -393,6 +393,27 @@ public sealed class TierListDocument
         return removed;
     }
 
+    public int SetTiersColor(IEnumerable<Guid> tierIds, string colorHex)
+    {
+        if (string.IsNullOrWhiteSpace(colorHex)) return 0;
+        var hex = colorHex.Trim();
+        var idSet = tierIds.ToHashSet();
+        if (idSet.Count == 0) return 0;
+        var updated = 0;
+        foreach (var t in Tiers.Where(t => idSet.Contains(t.Id)))
+        {
+            if (!string.Equals(t.ColorHex, hex, StringComparison.OrdinalIgnoreCase))
+            {
+                t.ColorHex = hex;
+                updated++;
+            }
+        }
+        if (updated > 0) Touch();
+        return updated;
+    }
+
+    public int SetAllTiersColor(string colorHex) => SetTiersColor(Tiers.Select(t => t.Id), colorHex);
+
     public bool ClearTier(Guid tierId)
     {
         var t = FindTier(tierId);

@@ -99,6 +99,13 @@ public sealed partial class TierListEditorControl : UserControl
     private void OnExitTierSelect(object s, RoutedEventArgs e) => ViewModel.IsTierSelectionMode = false;
     private void OnSelectAllTiers(object s, RoutedEventArgs e) => ViewModel.SelectAllTiers();
     private void OnClearTierSelection(object s, RoutedEventArgs e) => ViewModel.ClearTierSelection();
+    private async void OnChangeSelectedTiersColor(object s, RoutedEventArgs e)
+    {
+        if (!ViewModel.HasSelectedTiers) return;
+        var initialHex = ViewModel.Tiers.FirstOrDefault(t => ViewModel.IsTierSelected(t.Id))?.ColorHex;
+        if (await Dialogs.ShowTierColorPickerAsync(XamlRoot, $"Change color for {ViewModel.SelectedTierCount} selected tier(s)", initialHex) is { } hex)
+            await ViewModel.SetSelectedTiersColorAsync(hex);
+    }
     private async void OnDeleteSelectedTiers(object s, RoutedEventArgs e)
     {
         if (ViewModel.HasSelectedTiers && await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete selected tiers?", $"Delete {ViewModel.SelectedTierCount} selected tier(s)? Their items will move to the Unranked Pool (undoable with Ctrl+Z)."))
@@ -142,6 +149,17 @@ public sealed partial class TierListEditorControl : UserControl
         Flyout? flyout = null;
         var panel = UiHelpers.BuildLayoutOptionsEditor(doc.Layout, doc.LayoutOptions, liveApply: true, a => _ = ViewModel.UpdateLayoutOptionsAsync(a), () => flyout?.Hide(), ViewModel.TileDimension);
         panel.Width = 280;
+        if ((LayoutMetadata.UsesTierRows(doc.Layout) || doc.Layout == TierListLayout.AlignmentChart) && doc.Tiers.Count > 0)
+        {
+            var colorAll = new Button { Content = "Change all tier colors...", HorizontalAlignment = HorizontalAlignment.Stretch };
+            colorAll.Click += async (_, _) =>
+            {
+                flyout?.Hide();
+                if (await Dialogs.ShowTierColorPickerAsync(XamlRoot, "Change color for all tiers", doc.Tiers[0].ColorHex) is { } hex)
+                    await ViewModel.SetAllTiersColorAsync(hex);
+            };
+            panel.Children.Add(colorAll);
+        }
         if (doc.Layout == TierListLayout.Bracket)
         {
             var clr = new Button { Content = "Clear bracket to unranked", HorizontalAlignment = HorizontalAlignment.Stretch };

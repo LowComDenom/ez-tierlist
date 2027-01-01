@@ -21,19 +21,19 @@ public sealed class CoreTests : IDisposable
         var svc = new TomlConfigService(path);
         var initial = svc.Load();
         Assert.False(initial.IsFallback);
-        Assert.Equal(("system", "medium", 6), (initial.Config.Appearance.Theme, initial.Config.Appearance.TileSize, initial.Config.DefaultTiers.Count));
+        Assert.Equal(("system", "medium", 6, false), (initial.Config.Appearance.Theme, initial.Config.Appearance.TileSize, initial.Config.DefaultTiers.Count, initial.Config.General.IncludeTitleInPngExport));
         var raw = File.ReadAllText(path);
-        foreach (var tok in new[] { "[general]", "[appearance]", "[window]", "data_dir", "[[default_tiers]]" }) Assert.Contains(tok, raw);
+        foreach (var tok in new[] { "[general]", "[appearance]", "[window]", "data_dir", "include_title_in_png_export", "[[default_tiers]]" }) Assert.Contains(tok, raw);
         Assert.Equal(Path.Combine(_tmp, "data"), svc.ResolveDataDirectory(initial.Config));
 
         var cfg = AppConfig.CreateDefault();
-        cfg.General = new() { DataDir = Path.Combine(_tmp, "custom"), ConfirmDelete = false, OpenLastListOnStartup = false, LastOpenedListId = "12345678-1234-1234-1234-1234567890ab" };
+        cfg.General = new() { DataDir = Path.Combine(_tmp, "custom"), ConfirmDelete = false, OpenLastListOnStartup = false, IncludeTitleInPngExport = true, LastOpenedListId = "12345678-1234-1234-1234-1234567890ab" };
         cfg.Appearance = new() { Theme = "dark", TileSize = "large", ShowItemLabels = false, TierLabelWidth = 128 };
         cfg.Window = new() { Width = 1440, Height = 900, SidebarExpanded = false };
         cfg.DefaultTiers = [new() { Name = "Top", Color = "#FF0000" }, new() { Name = "Low", Color = "#0000FF" }];
         svc.Save(cfg);
         var loaded = svc.Load().Config;
-        Assert.Equal((cfg.General.DataDir, false, false, cfg.General.LastOpenedListId), (loaded.General.DataDir, loaded.General.ConfirmDelete, loaded.General.OpenLastListOnStartup, loaded.General.LastOpenedListId));
+        Assert.Equal((cfg.General.DataDir, false, false, true, cfg.General.LastOpenedListId), (loaded.General.DataDir, loaded.General.ConfirmDelete, loaded.General.OpenLastListOnStartup, loaded.General.IncludeTitleInPngExport, loaded.General.LastOpenedListId));
         Assert.Equal(("dark", "large", false, 128), (loaded.Appearance.Theme, loaded.Appearance.TileSize, loaded.Appearance.ShowItemLabels, loaded.Appearance.TierLabelWidth));
         Assert.Equal((1440, 900, false), (loaded.Window.Width, loaded.Window.Height, loaded.Window.SidebarExpanded));
         Assert.Equal(("Top", "#FF0000"), (loaded.DefaultTiers[0].Name, loaded.DefaultTiers[0].Color));
@@ -386,6 +386,12 @@ public sealed class CoreTests : IDisposable
         doc.AddItem(i1, doc.Tiers[0].Id); doc.AddItem(i2, doc.Tiers[1].Id); doc.AddItem(i3, doc.Tiers[2].Id);
         Assert.Equal(2, doc.DeleteTiers([doc.Tiers[0].Id, doc.Tiers[2].Id]));
         Assert.Equal(2, doc.Tiers.Count);
+        Assert.Equal(1, doc.SetTiersColor([doc.Tiers[0].Id], "#123456"));
+        Assert.Equal(0, doc.SetTiersColor([doc.Tiers[0].Id], "#123456"));
+        Assert.Equal(0, doc.SetTiersColor([doc.Tiers[0].Id], "   "));
+        Assert.Equal("#123456", doc.Tiers[0].ColorHex);
+        Assert.Equal(2, doc.SetAllTiersColor("#ABCDEF"));
+        Assert.All(doc.Tiers, t => Assert.Equal("#ABCDEF", t.ColorHex));
         Assert.Contains(i1.Id, doc.UnrankedItemIds);
         Assert.Contains(i3.Id, doc.UnrankedItemIds);
         Assert.Contains(i2.Id, doc.Tiers[0].ItemIds);

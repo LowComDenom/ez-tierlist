@@ -245,5 +245,47 @@ public static class Dialogs
         }
     }
 
+    public static async Task<string?> ShowTierColorPickerAsync(XamlRoot root, string title, string? initialHex = null)
+    {
+        var picker = new ColorPicker
+        {
+            Color = ColorHelperEx.ParseHex(initialHex ?? ColorHelperEx.MinimalPalette[0]),
+            IsAlphaEnabled = false,
+            IsMoreButtonVisible = false,
+            IsColorChannelTextInputVisible = false,
+            IsHexInputVisible = true
+        };
+
+        var swatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        foreach (var hex in ColorHelperEx.MinimalPalette)
+        {
+            var localHex = hex;
+            var btn = new Button
+            {
+                Width = 24, Height = 24, Padding = new(0), CornerRadius = new(5),
+                Background = ColorHelperEx.ToBrush(localHex)
+            };
+            ToolTipService.SetToolTip(btn, localHex);
+            btn.Click += (_, _) => picker.Color = ColorHelperEx.ParseHex(localHex);
+            swatches.Children.Add(btn);
+        }
+
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(swatches);
+        panel.Children.Add(picker);
+
+        var dlg = new ContentDialog
+        {
+            Title = title,
+            Content = panel,
+            PrimaryButtonText = "Apply",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = root
+        };
+        App.Services.ApplyTheme(dlg);
+        return await dlg.ShowAsync() == ContentDialogResult.Primary ? ColorHelperEx.ToHex(picker.Color) : null;
+    }
+
     private sealed record PickerOpt(TierTemplate? Template, string Name, string Hint);
 }

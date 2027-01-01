@@ -107,6 +107,7 @@
                         <Button Content="Clear" IsEnabled="{x:Bind ViewModel.HasSelectedTiers, Mode=OneWay}" Click="OnClearTierSelection" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Content="Change Color..." IsEnabled="{x:Bind ViewModel.HasSelectedTiers, Mode=OneWay}" Click="OnChangeSelectedTiersColor" />
                         <Button Content="Delete Selected" IsEnabled="{x:Bind ViewModel.HasSelectedTiers, Mode=OneWay}" Click="OnDeleteSelectedTiers" />
                         <Button Style="{StaticResource AccentButtonStyle}" Content="Done" Click="OnExitTierSelect" />
                     </StackPanel>

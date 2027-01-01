@@ -603,6 +603,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] public partial double TierLabelWidth { get; set; } = 96;
     [ObservableProperty] public partial bool ConfirmDelete { get; set; } = true;
     [ObservableProperty] public partial bool OpenLastListOnStartup { get; set; } = true;
+    [ObservableProperty] public partial bool IncludeTitleInPngExport { get; set; }
     [ObservableProperty] public partial bool HasStartMenuShortcut { get; set; }
     [ObservableProperty] public partial bool IsUpdating { get; set; }
     [ObservableProperty] public partial GitHubReleaseInfo? AvailableUpdate { get; set; }
@@ -643,7 +644,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var c = _services.Config;
             EffectiveDataDirectory = _services.DataDirectory; ConfirmDelete = c.General.ConfirmDelete;
-            OpenLastListOnStartup = c.General.OpenLastListOnStartup; ShowItemLabels = c.Appearance.ShowItemLabels;
+            OpenLastListOnStartup = c.General.OpenLastListOnStartup; IncludeTitleInPngExport = c.General.IncludeTitleInPngExport; ShowItemLabels = c.Appearance.ShowItemLabels;
             TierLabelWidth = c.Appearance.TierLabelWidth; ConfigWarning = _services.LastConfigWarning ?? "";
             SelectedThemeIndex = c.Appearance.Theme switch { "light" => 1, "dark" => 2, _ => 0 };
             SelectedTileSizeIndex = (int)c.GetTileSizeEnum();
@@ -668,12 +669,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnTierLabelWidthChanged(double value) => Save();
     partial void OnConfirmDeleteChanged(bool value) => Save();
     partial void OnOpenLastListOnStartupChanged(bool value) => Save();
+    partial void OnIncludeTitleInPngExportChanged(bool value) => Save();
 
     private void Save()
     {
         if (_loading) return;
         var c = _services.Config;
-        c.General.ConfirmDelete = ConfirmDelete; c.General.OpenLastListOnStartup = OpenLastListOnStartup;
+        c.General.ConfirmDelete = ConfirmDelete; c.General.OpenLastListOnStartup = OpenLastListOnStartup; c.General.IncludeTitleInPngExport = IncludeTitleInPngExport;
         c.Appearance.ShowItemLabels = ShowItemLabels; c.Appearance.TierLabelWidth = (int)Math.Round(TierLabelWidth);
         c.Appearance.Theme = SelectedThemeIndex switch { 1 => "light", 2 => "dark", _ => "system" };
         c.SetTileSizeEnum((TileSize)Math.Clamp(SelectedTileSizeIndex, 0, 2));

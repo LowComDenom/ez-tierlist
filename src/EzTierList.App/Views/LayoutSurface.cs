@@ -246,9 +246,11 @@ public sealed class LayoutSurface : ContentControl
             throw new InvalidOperationException("There is no rendered tier list to export.");
 
         var (psx, psy, ptx, pty) = (_transform.ScaleX, _transform.ScaleY, _transform.TranslateX, _transform.TranslateY);
-        var (prevWidth, prevMinW) = (_exportContainer.Width, _exportContainer.MinWidth);
+        var (prevWidth, prevMinW, prevHeight) = (_exportContainer.Width, _exportContainer.MinWidth, _exportContainer.Height);
+        var prevChild = _exportContainer.Child;
         var prevClip = _viewport.Clip;
         var savedCardWidths = new List<(Border Card, double Width)>();
+        Grid? exportWrapper = null;
         try
         {
             _viewport.Clip = null;
@@ -272,7 +274,7 @@ public sealed class LayoutSurface : ContentControl
                 _exportContainer.MinWidth = 0;
                 _exportContainer.UpdateLayout();
             }
-            else if (_vm?.Document?.Layout == TierListLayout.RankedList && _exportContainer.Child is StackPanel rStack)
+            else if (_vm?.Document?.Layout == TierListLayout.RankedList && prevChild is StackPanel rStack)
             {
                 double maxItemW = 0;
                 var cards = rStack.Children.OfType<Border>().ToList();
@@ -281,6 +283,35 @@ public sealed class LayoutSurface : ContentControl
                         maxItemW = sp.ActualWidth;
                 var targetW = Math.Clamp(Math.Ceiling(maxItemW > 0 ? maxItemW + 82 + 44 : 420), 260, 760);
                 foreach (var c in cards) { savedCardWidths.Add((c, c.Width)); c.Width = targetW; }
+                _exportContainer.UpdateLayout();
+            }
+
+            if (App.Services.Config.General.IncludeTitleInPngExport && !string.IsNullOrWhiteSpace(_vm?.Document?.Title) && prevChild is not null)
+            {
+                var titleBlock = new TextBlock
+                {
+                    Text = _vm.Document.Title.Trim(),
+                    FontSize = 24,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, 14)
+                };
+                _exportContainer.Child = null;
+                exportWrapper = new Grid();
+                exportWrapper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                exportWrapper.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                exportWrapper.Children.Add(titleBlock);
+                Grid.SetRow(prevChild as FrameworkElement ?? new Grid(), 1);
+                if (prevChild is FrameworkElement fe) Grid.SetRow(fe, 1);
+                exportWrapper.Children.Add(prevChild);
+                _exportContainer.Child = exportWrapper;
+                if (!double.IsNaN(prevHeight))
+                {
+                    titleBlock.Measure(new Size(Math.Max(200, _exportContainer.ActualWidth - 32), double.PositiveInfinity));
+                    _exportContainer.Height = prevHeight + Math.Ceiling(titleBlock.DesiredSize.Height);
+                }
                 _exportContainer.UpdateLayout();
             }
             await Task.Delay(50);
@@ -302,6 +333,12 @@ public sealed class LayoutSurface : ContentControl
         }
         finally
         {
+            if (exportWrapper is not null)
+            {
+                exportWrapper.Children.Clear();
+                _exportContainer.Child = prevChild;
+                _exportContainer.Height = prevHeight;
+            }
             foreach (var (card, w) in savedCardWidths) card.Width = w;
             _exportContainer.Width = prevWidth; _exportContainer.MinWidth = prevMinW;
             _transform.ScaleX = psx; _transform.ScaleY = psy;

@@ -108,10 +108,10 @@ public sealed partial class FaqPage : Page
                 "Click any tier's colored label badge to open its quick editor. From there you can rename the tier, pick a new color (or enter a hex code), Move Up / Move Down, Clear its items back to the unranked tray, or Delete Tier.",
                 "Use the + Tier (or + Rank) button positioned right above the tiers whenever you want to add another row."
             ]),
-            new("How do I delete multiple tiers at once?",
+            new("How do I delete or recolor multiple tiers at once?",
             [
-                "Click Select Multiple Tiers directly above the tiers, click the tiers you want to remove (or use Select All), and click Delete Selected.",
-                "Any items inside deleted tiers are moved safely back to the bottom unranked tray, and the entire deletion can be undone with Ctrl+Z."
+                "Click Select Multiple Tiers directly above the tiers, click the tiers you want to change (or use Select All), then click Change Color... or Delete Selected. You can also recolor every tier at once from the Layout Options (sliders) menu via Change all tier colors....",
+                "Any items inside deleted tiers are moved safely back to the bottom unranked tray, and both bulk recoloring and deletion can be undone with Ctrl+Z."
             ]),
             new("How do I reset all ranked items back to the bottom tray?",
             [
@@ -144,7 +144,7 @@ public sealed partial class FaqPage : Page
             new("How do I save my tier list as a PNG image?",
             [
                 "Click Save in the editor toolbar, choose Save as PNG..., and pick where to save the file.",
-                "PNG export automatically resets temporary zoom/pan and crops tightly to your tier list's content—removing excess empty space on the right so the image is ready to share right away."
+                "PNG export automatically resets temporary zoom/pan and crops tightly to your tier list's content—removing excess empty space on the right so the image is ready to share right away. Enable Include title in exported PNGs under Settings → Behavior if you also want the tier list's title rendered at the top of the image."
             ]),
             new("How do .zip exports and imports work?",
             [

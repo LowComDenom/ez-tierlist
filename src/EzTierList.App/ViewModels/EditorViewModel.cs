@@ -189,6 +189,16 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         IsTierSelectionMode = false;
         await MutateAsync(d => d.DeleteTiers(ids) > 0);
     }
+
+    public async Task SetSelectedTiersColorAsync(string colorHex)
+    {
+        var ids = _selectedTierIds.ToList();
+        if (ids.Count == 0) return;
+        await MutateAsync(d => d.SetTiersColor(ids, colorHex) > 0);
+    }
+
+    public Task SetAllTiersColorAsync(string colorHex) =>
+        MutateAsync(d => d.SetAllTiersColor(colorHex) > 0);
     private void RaiseTierSelection()
     {
         foreach (var p in new[] { nameof(SupportsTierSelection), nameof(ShowTierActionsBar), nameof(SelectedTierCount), nameof(HasSelectedTiers), nameof(SelectedTierSummaryText) })

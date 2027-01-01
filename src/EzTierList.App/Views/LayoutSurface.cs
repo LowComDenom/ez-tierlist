@@ -26,6 +26,7 @@ public sealed class LayoutSurface : ContentControl
     private readonly Border _exportContainer;
     private readonly CompositeTransform _transform = new();
     private readonly Grid _host = new();
+    private UIElement? _layoutBody;
     private TierListEditorViewModel? _vm;
     private Guid? _lastDocId;
     private bool _syncingZoom;
@@ -246,11 +247,9 @@ public sealed class LayoutSurface : ContentControl
             throw new InvalidOperationException("There is no rendered tier list to export.");
 
         var (psx, psy, ptx, pty) = (_transform.ScaleX, _transform.ScaleY, _transform.TranslateX, _transform.TranslateY);
-        var (prevWidth, prevMinW, prevHeight) = (_exportContainer.Width, _exportContainer.MinWidth, _exportContainer.Height);
-        var prevChild = _exportContainer.Child;
+        var (prevWidth, prevMinW) = (_exportContainer.Width, _exportContainer.MinWidth);
         var prevClip = _viewport.Clip;
         var savedCardWidths = new List<(Border Card, double Width)>();
-        Grid? exportWrapper = null;
         try
         {
             _viewport.Clip = null;
@@ -274,7 +273,7 @@ public sealed class LayoutSurface : ContentControl
                 _exportContainer.MinWidth = 0;
                 _exportContainer.UpdateLayout();
             }
-            else if (_vm?.Document?.Layout == TierListLayout.RankedList && prevChild is StackPanel rStack)
+            else if (_vm?.Document?.Layout == TierListLayout.RankedList && _layoutBody is StackPanel rStack)
             {
                 double maxItemW = 0;
                 var cards = rStack.Children.OfType<Border>().ToList();
@@ -283,35 +282,6 @@ public sealed class LayoutSurface : ContentControl
                         maxItemW = sp.ActualWidth;
                 var targetW = Math.Clamp(Math.Ceiling(maxItemW > 0 ? maxItemW + 82 + 44 : 420), 260, 760);
                 foreach (var c in cards) { savedCardWidths.Add((c, c.Width)); c.Width = targetW; }
-                _exportContainer.UpdateLayout();
-            }
-
-            if (App.Services.Config.General.IncludeTitleInPngExport && !string.IsNullOrWhiteSpace(_vm?.Document?.Title) && prevChild is not null)
-            {
-                var titleBlock = new TextBlock
-                {
-                    Text = _vm.Document.Title.Trim(),
-                    FontSize = 24,
-                    FontWeight = FontWeights.SemiBold,
-                    TextWrapping = TextWrapping.Wrap,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    TextAlignment = TextAlignment.Center,
-                    Margin = new Thickness(0, 0, 0, 14)
-                };
-                _exportContainer.Child = null;
-                exportWrapper = new Grid();
-                exportWrapper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                exportWrapper.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-                exportWrapper.Children.Add(titleBlock);
-                Grid.SetRow(prevChild as FrameworkElement ?? new Grid(), 1);
-                if (prevChild is FrameworkElement fe) Grid.SetRow(fe, 1);
-                exportWrapper.Children.Add(prevChild);
-                _exportContainer.Child = exportWrapper;
-                if (!double.IsNaN(prevHeight))
-                {
-                    titleBlock.Measure(new Size(Math.Max(200, _exportContainer.ActualWidth - 32), double.PositiveInfinity));
-                    _exportContainer.Height = prevHeight + Math.Ceiling(titleBlock.DesiredSize.Height);
-                }
                 _exportContainer.UpdateLayout();
             }
             await Task.Delay(50);
@@ -333,12 +303,6 @@ public sealed class LayoutSurface : ContentControl
         }
         finally
         {
-            if (exportWrapper is not null)
-            {
-                exportWrapper.Children.Clear();
-                _exportContainer.Child = prevChild;
-                _exportContainer.Height = prevHeight;
-            }
             foreach (var (card, w) in savedCardWidths) card.Width = w;
             _exportContainer.Width = prevWidth; _exportContainer.MinWidth = prevMinW;
             _transform.ScaleX = psx; _transform.ScaleY = psy;
@@ -364,9 +328,9 @@ public sealed class LayoutSurface : ContentControl
 
     public void Render()
     {
-        if (_vm?.Document is not { } doc) { _exportContainer.Child = null; return; }
+        if (_vm?.Document is not { } doc) { _layoutBody = null; _exportContainer.Child = null; return; }
         SyncContainerBounds();
-        _exportContainer.Child = doc.Layout switch
+        var body = doc.Layout switch
         {
             TierListLayout.Classic => RenderRows(doc, pyramid: false),
             TierListLayout.Pyramid => RenderRows(doc, pyramid: true),
@@ -378,6 +342,80 @@ public sealed class LayoutSurface : ContentControl
             TierListLayout.QuadrantChart => RenderPlane(doc, is2D: true),
             _ => _host
         };
+        _layoutBody = body;
+
+        if (BuildTitleHeader(doc) is { } header)
+        {
+            var wrapper = new Grid();
+            wrapper.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            wrapper.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            wrapper.Children.Add(header);
+            if (body is FrameworkElement fe) Grid.SetRow(fe, 1);
+            wrapper.Children.Add(body);
+            _exportContainer.Child = wrapper;
+        }
+        else
+        {
+            _exportContainer.Child = body;
+        }
+    }
+
+    private static FrameworkElement? BuildTitleHeader(TierListDocument doc)
+    {
+        var opts = doc.LayoutOptions;
+        if (!opts.ShowTitle) return null;
+        var hasTitle = !string.IsNullOrWhiteSpace(doc.Title);
+        var hasSub = !string.IsNullOrWhiteSpace(opts.SubtitleText);
+        if (!hasTitle && !hasSub) return null;
+
+        var font = string.IsNullOrWhiteSpace(opts.TitleFontFamily) ? null : new FontFamily(opts.TitleFontFamily);
+        var fg = string.IsNullOrWhiteSpace(opts.TitleColorHex) ? null : ColorHelperEx.ToBrush(opts.TitleColorHex);
+        var weight = opts.TitleStyle == TitleFontStyle.Bold ? FontWeights.Bold : FontWeights.Normal;
+        var style = opts.TitleStyle == TitleFontStyle.Italic ? Windows.UI.Text.FontStyle.Italic : Windows.UI.Text.FontStyle.Normal;
+
+        var header = new StackPanel
+        {
+            Spacing = 4,
+            Margin = new Thickness(0, 0, 0, 14),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+
+        if (hasTitle)
+        {
+            var tb = new TextBlock
+            {
+                Text = doc.Title.Trim(),
+                FontSize = Math.Clamp(opts.TitleFontSize, 12, 72),
+                FontWeight = weight,
+                FontStyle = style,
+                TextWrapping = TextWrapping.Wrap,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center
+            };
+            if (font is not null) tb.FontFamily = font;
+            if (fg is not null) tb.Foreground = fg;
+            header.Children.Add(tb);
+        }
+
+        if (hasSub)
+        {
+            var sub = new TextBlock
+            {
+                Text = opts.SubtitleText.Trim(),
+                FontSize = Math.Max(11, Math.Round(Math.Clamp(opts.TitleFontSize, 12, 72) * 0.52)),
+                FontWeight = FontWeights.Normal,
+                FontStyle = style,
+                Opacity = 0.72,
+                TextWrapping = TextWrapping.Wrap,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center
+            };
+            if (font is not null) sub.FontFamily = font;
+            if (fg is not null) sub.Foreground = fg;
+            header.Children.Add(sub);
+        }
+
+        return header;
     }
 
     private UIElement RenderRows(TierListDocument doc, bool pyramid)

@@ -419,11 +419,8 @@ public static class UiHelpers
         flyout.ShowAt(anchor);
     }
 
-    public static StackPanel BuildLayoutOptionsEditor(TierListLayout layout, LayoutOptions opts, bool liveApply, Action<Action<LayoutOptions>>? apply = null, Action? close = null, double defaultTileSize = 124)
+    public static void AddThumbnailSizeControls(StackPanel panel, LayoutOptions opts, bool liveApply, Action<Action<LayoutOptions>>? apply, double defaultTileSize = 124)
     {
-        var panel = new StackPanel { Spacing = 8 };
-
-        // Per-list Thumbnail Size slider
         var sizeLbl = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Text = opts.ItemSize.HasValue ? $"Thumbnail size: {opts.ItemSize.Value} px" : $"Thumbnail size: Default ({defaultTileSize:0} px)" };
         var resetBtn = new Button { Content = "Reset", Padding = new(8, 2, 8, 2), FontSize = 11, IsEnabled = opts.ItemSize.HasValue, HorizontalAlignment = HorizontalAlignment.Right };
         var slider = new Slider { Minimum = 56, Maximum = 260, StepFrequency = 4, Value = opts.ItemSize ?? defaultTileSize };
@@ -456,21 +453,183 @@ public static class UiHelpers
         };
         panel.Children.Add(new Grid { Children = { sizeLbl, resetBtn } });
         panel.Children.Add(slider);
+    }
 
+    public static ComboBox BuildItemAspectRatioCombo(LayoutOptions opts, bool liveApply, Action<Action<LayoutOptions>>? apply)
+    {
         var itemAr = new ComboBox { Header = "Item thumbnail aspect ratio", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var p in LayoutMetadata.ItemAspectRatios) itemAr.Items.Add(new ComboBoxItem { Content = LayoutMetadata.GetAspectRatioLabel(p), Tag = p });
         itemAr.SelectedIndex = Math.Max(0, LayoutMetadata.ItemAspectRatios.ToList().IndexOf(opts.ItemAspectRatio));
         itemAr.SelectionChanged += (_, _) => { if (itemAr.SelectedItem is ComboBoxItem { Tag: AspectRatioPreset ap }) { if (liveApply) apply?.Invoke(o => o.ItemAspectRatio = ap); else opts.ItemAspectRatio = ap; } };
-        panel.Children.Add(itemAr);
+        return itemAr;
+    }
 
-        if (LayoutMetadata.UsesTierRows(layout) || layout == TierListLayout.AlignmentChart)
+    public static ComboBox BuildTierAspectRatioCombo(LayoutOptions opts, bool liveApply, Action<Action<LayoutOptions>>? apply)
+    {
+        var tierAr = new ComboBox { Header = "Tier aspect ratio", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var p in LayoutMetadata.TierAspectRatios) tierAr.Items.Add(new ComboBoxItem { Content = LayoutMetadata.GetTierAspectRatioLabel(p), Tag = p });
+        tierAr.SelectedIndex = Math.Max(0, LayoutMetadata.TierAspectRatios.ToList().IndexOf(opts.TierAspectRatio));
+        tierAr.SelectionChanged += (_, _) => { if (tierAr.SelectedItem is ComboBoxItem { Tag: TierAspectRatioPreset tp }) { if (liveApply) apply?.Invoke(o => o.TierAspectRatio = tp); else opts.TierAspectRatio = tp; } };
+        return tierAr;
+    }
+
+    public static StackPanel BuildLayoutOptionsEditor(TierListLayout layout, LayoutOptions opts, bool liveApply, Action<Action<LayoutOptions>>? apply = null, Action? close = null, double defaultTileSize = 124, Action? onPickCustomTitleColor = null, bool includeItemAndTierSizing = true)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+
+        if (includeItemAndTierSizing)
         {
-            var tierAr = new ComboBox { Header = "Tier aspect ratio", HorizontalAlignment = HorizontalAlignment.Stretch };
-            foreach (var p in LayoutMetadata.TierAspectRatios) tierAr.Items.Add(new ComboBoxItem { Content = LayoutMetadata.GetTierAspectRatioLabel(p), Tag = p });
-            tierAr.SelectedIndex = Math.Max(0, LayoutMetadata.TierAspectRatios.ToList().IndexOf(opts.TierAspectRatio));
-            tierAr.SelectionChanged += (_, _) => { if (tierAr.SelectedItem is ComboBoxItem { Tag: TierAspectRatioPreset tp }) { if (liveApply) apply?.Invoke(o => o.TierAspectRatio = tp); else opts.TierAspectRatio = tp; } };
-            panel.Children.Add(tierAr);
+            AddThumbnailSizeControls(panel, opts, liveApply, apply, defaultTileSize);
+            panel.Children.Add(BuildItemAspectRatioCombo(opts, liveApply, apply));
+            if (LayoutMetadata.UsesTierRows(layout) || layout == TierListLayout.AlignmentChart)
+                panel.Children.Add(BuildTierAspectRatioCombo(opts, liveApply, apply));
         }
+
+        // Per-list Title & Subtitle rendering options
+        var showTitleSw = new ToggleSwitch { Header = "Show title & subtitle", OffContent = "Off", OnContent = "On", IsOn = opts.ShowTitle };
+        var titlePanel = new StackPanel { Spacing = 8, Visibility = opts.ShowTitle ? Visibility.Visible : Visibility.Collapsed };
+        showTitleSw.Toggled += (_, _) =>
+        {
+            var on = showTitleSw.IsOn;
+            titlePanel.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            if (liveApply) apply?.Invoke(o => o.ShowTitle = on); else opts.ShowTitle = on;
+        };
+        panel.Children.Add(showTitleSw);
+
+        var subBox = new TextBox { Header = "Subtitle", PlaceholderText = "Optional subtitle...", Text = opts.SubtitleText ?? "" };
+        CancellationTokenSource? subCts = null;
+        subBox.TextChanged += (_, _) =>
+        {
+            var txt = subBox.Text;
+            if (!liveApply) { opts.SubtitleText = txt; return; }
+            subCts?.Cancel();
+            var cts = subCts = new CancellationTokenSource();
+            _ = Task.Run(async () =>
+            {
+                try { await Task.Delay(250, cts.Token); panel.DispatcherQueue?.TryEnqueue(() => apply?.Invoke(o => o.SubtitleText = txt)); }
+                catch (OperationCanceledException) { }
+            }, cts.Token);
+        };
+        titlePanel.Children.Add(subBox);
+
+        var titleSizeLbl = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Text = $"Title size: {opts.TitleFontSize} px" };
+        var titleSizeSlider = new Slider { Minimum = 12, Maximum = 72, StepFrequency = 2, Value = Math.Clamp(opts.TitleFontSize, 12, 72) };
+        CancellationTokenSource? titleSizeCts = null;
+        titleSizeSlider.ValueChanged += (_, a) =>
+        {
+            var px = (int)Math.Round(a.NewValue);
+            titleSizeLbl.Text = $"Title size: {px} px";
+            if (!liveApply) { opts.TitleFontSize = px; return; }
+            titleSizeCts?.Cancel();
+            var cts = titleSizeCts = new CancellationTokenSource();
+            _ = Task.Run(async () =>
+            {
+                try { await Task.Delay(160, cts.Token); panel.DispatcherQueue?.TryEnqueue(() => apply?.Invoke(o => o.TitleFontSize = px)); }
+                catch (OperationCanceledException) { }
+            }, cts.Token);
+        };
+        titlePanel.Children.Add(titleSizeLbl);
+        titlePanel.Children.Add(titleSizeSlider);
+
+        var fontCombo = new ComboBox { Header = "Font", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var fontList = LayoutMetadata.BuiltInTitleFonts.ToList();
+        var curFont = opts.TitleFontFamily?.Trim() ?? "";
+        if (!string.IsNullOrWhiteSpace(curFont) && !fontList.Any(f => string.Equals(f, curFont, StringComparison.OrdinalIgnoreCase)))
+            fontList.Add(curFont);
+        foreach (var f in fontList)
+        {
+            var item = new ComboBoxItem { Content = string.IsNullOrEmpty(f) ? "Default" : f, Tag = f };
+            if (!string.IsNullOrEmpty(f)) item.FontFamily = new FontFamily(f);
+            fontCombo.Items.Add(item);
+        }
+        fontCombo.SelectedIndex = Math.Max(0, fontList.FindIndex(f => string.Equals(f, curFont, StringComparison.OrdinalIgnoreCase)));
+        fontCombo.SelectionChanged += (_, _) =>
+        {
+            if (fontCombo.SelectedItem is ComboBoxItem { Tag: string f })
+            { if (liveApply) apply?.Invoke(o => o.TitleFontFamily = f); else opts.TitleFontFamily = f; }
+        };
+        titlePanel.Children.Add(fontCombo);
+
+        var styleCombo = new ComboBox { Header = "Style", HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var st in LayoutMetadata.TitleFontStyles)
+            styleCombo.Items.Add(new ComboBoxItem { Content = st.ToString(), Tag = st });
+        styleCombo.SelectedIndex = Math.Max(0, LayoutMetadata.TitleFontStyles.ToList().IndexOf(opts.TitleStyle));
+        styleCombo.SelectionChanged += (_, _) =>
+        {
+            if (styleCombo.SelectedItem is ComboBoxItem { Tag: TitleFontStyle st })
+            { if (liveApply) apply?.Invoke(o => o.TitleStyle = st); else opts.TitleStyle = st; }
+        };
+        titlePanel.Children.Add(styleCombo);
+
+        var colorLbl = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Text = "Title color" };
+        var colorResetBtn = new Button { Content = "Reset", Padding = new(8, 2, 8, 2), FontSize = 11, IsEnabled = !string.IsNullOrWhiteSpace(opts.TitleColorHex), HorizontalAlignment = HorizontalAlignment.Right };
+        var colorHexBox = new TextBox { PlaceholderText = "Default (theme)", Text = opts.TitleColorHex ?? "" };
+        var suppressingColor = false;
+        CancellationTokenSource? colorCts = null;
+
+        void ApplyTitleColor(string hex, bool updateBox)
+        {
+            colorResetBtn.IsEnabled = !string.IsNullOrWhiteSpace(hex);
+            if (updateBox)
+            {
+                suppressingColor = true;
+                colorHexBox.Text = hex;
+                suppressingColor = false;
+            }
+            if (liveApply) apply?.Invoke(o => o.TitleColorHex = hex); else opts.TitleColorHex = hex;
+        }
+
+        colorResetBtn.Click += (_, _) => { colorCts?.Cancel(); ApplyTitleColor("", updateBox: true); };
+        colorHexBox.TextChanged += (_, _) =>
+        {
+            if (suppressingColor) return;
+            var raw = colorHexBox.Text.Trim();
+            string? normalized = null;
+            if (raw.Length == 0) normalized = "";
+            else
+            {
+                var bare = raw.StartsWith('#') ? raw[1..] : raw;
+                if (bare.Length == 6 && bare.All(Uri.IsHexDigit)) normalized = "#" + bare.ToUpperInvariant();
+            }
+            if (normalized is null) return;
+            colorResetBtn.IsEnabled = normalized.Length > 0;
+            if (!liveApply) { opts.TitleColorHex = normalized; return; }
+            colorCts?.Cancel();
+            var cts = colorCts = new CancellationTokenSource();
+            var targetHex = normalized;
+            _ = Task.Run(async () =>
+            {
+                try { await Task.Delay(200, cts.Token); panel.DispatcherQueue?.TryEnqueue(() => apply?.Invoke(o => o.TitleColorHex = targetHex)); }
+                catch (OperationCanceledException) { }
+            }, cts.Token);
+        };
+
+        var swatches = new EzWrapPanel { HorizontalSpacing = 4, VerticalSpacing = 4 };
+        foreach (var hex in new[] { "#FFFFFF", "#18181B" }.Concat(ColorHelperEx.MinimalPalette))
+        {
+            var localHex = hex;
+            var swBtn = new Button { Width = 22, Height = 22, Padding = new(0), CornerRadius = new(4), Background = ColorHelperEx.ToBrush(localHex) };
+            ToolTipService.SetToolTip(swBtn, localHex);
+            swBtn.Click += (_, _) => { colorCts?.Cancel(); ApplyTitleColor(localHex, updateBox: true); };
+            swatches.Children.Add(swBtn);
+        }
+
+        var colorInputRow = new Grid { ColumnSpacing = 6 };
+        colorInputRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        colorInputRow.Children.Add(colorHexBox);
+        if (onPickCustomTitleColor is not null)
+        {
+            colorInputRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            var pickBtn = new Button { Content = "Picker..." };
+            pickBtn.Click += (_, _) => onPickCustomTitleColor();
+            Grid.SetColumn(pickBtn, 1);
+            colorInputRow.Children.Add(pickBtn);
+        }
+
+        titlePanel.Children.Add(new Grid { Children = { colorLbl, colorResetBtn } });
+        titlePanel.Children.Add(swatches);
+        titlePanel.Children.Add(colorInputRow);
+        panel.Children.Add(titlePanel);
 
         switch (layout)
         {

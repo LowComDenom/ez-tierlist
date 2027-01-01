@@ -42,16 +42,28 @@ internal static class ExampleBundleGenerator
                 switch (doc.Layout)
                 {
                     case TierListLayout.Classic:
-                        doc.Description = "Comprehensive example tier list exercising images, attached files, custom covers, deduplicated assets, categories, aspect ratios, custom thumbnail sizes, empty-label items, notes-as-thumbnail text items, an empty tier, unranked pool items, and a custom icon.";
+                        doc.Description = "Comprehensive example tier list exercising images, attached files, custom covers, deduplicated assets, categories, aspect ratios, custom thumbnail sizes, empty-label items, notes-as-thumbnail text items, rendered title & subtitle, an empty tier, unranked pool items, and a custom icon.";
                         doc.LayoutOptions.ItemAspectRatio = AspectRatioPreset.Auto;
                         doc.LayoutOptions.TierAspectRatio = TierAspectRatioPreset.Auto;
                         doc.LayoutOptions.ItemSize = 112;
+                        doc.LayoutOptions.ShowTitle = true;
+                        doc.LayoutOptions.TitleFontSize = 28;
+                        doc.LayoutOptions.TitleFontFamily = "Segoe UI";
+                        doc.LayoutOptions.TitleStyle = TitleFontStyle.Bold;
+                        doc.LayoutOptions.TitleColorHex = "";
+                        doc.LayoutOptions.SubtitleText = "Tools, references, and workflows ranked S through F";
                         UpdateClassicItems(doc);
                         break;
 
                     case TierListLayout.Pyramid:
                         doc.LayoutOptions.ItemAspectRatio = AspectRatioPreset.Poster;
                         doc.LayoutOptions.ItemSize = 120;
+                        doc.LayoutOptions.ShowTitle = true;
+                        doc.LayoutOptions.TitleFontSize = 24;
+                        doc.LayoutOptions.TitleFontFamily = "Georgia";
+                        doc.LayoutOptions.TitleStyle = TitleFontStyle.Italic;
+                        doc.LayoutOptions.TitleColorHex = "#E5C07B";
+                        doc.LayoutOptions.SubtitleText = "From fundamentals to mastery";
                         break;
 
                     case TierListLayout.Grid:

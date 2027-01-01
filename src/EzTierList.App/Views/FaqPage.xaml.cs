@@ -67,8 +67,8 @@ public sealed partial class FaqPage : Page
                 "You can tune thumbnail sizing at three levels:"
             ],
             [
-                ("Single item", "Hover over any item tile and drag the small grip in its bottom-right corner (48–320 px). Right-click the item and choose Reset thumbnail size to undo, or click Reset Sizes in the bottom tray to reset all resized unranked items at once."),
-                ("Per tier list", "Click the sliders icon (Layout & aspect ratio options) in the toolbar to adjust the Thumbnail size slider (56–260 px), change the Item thumbnail aspect ratio (Auto keeps each image's original shape, or pick 1:1, 3:4, 2:3, 4:3, or 16:9), and set the Tier aspect ratio."),
+                ("Single item", "Hover over any item tile and drag the small grip in its bottom-right corner (48–320 px). Right-click the item and choose Reset thumbnail size to undo, or open the Items menu and click Reset Sizes to reset all resized thumbnails at once."),
+                ("Per tier list", "Open the Items menu to adjust the Thumbnail size slider (56–260 px) and Item thumbnail aspect ratio (Auto keeps each image's original shape, or pick 1:1, 3:4, 2:3, 4:3, or 16:9). Open the Tiers menu to set the Tier aspect ratio."),
                 ("App-wide defaults", "Open Settings to pick your default Tile size (Compact, Medium, or Large) and toggle whether item labels appear underneath thumbnails.")
             ]),
             new("How do I open or find an item's attached file?",
@@ -80,7 +80,7 @@ public sealed partial class FaqPage : Page
         [
             new("Can I switch layouts without losing my items?",
             [
-                "Yes. Use the layout dropdown in the editor toolbar to switch between any of the 8 layouts at any time. All of your items and attachments stay intact—anything that doesn't map directly to the new layout stays safely in the bottom unranked tray."
+                "Yes. Open the Layout Options (sliders) menu in the editor toolbar and use the Layout dropdown at the top to switch between any of the 8 layouts at any time. All of your items and attachments stay intact—anything that doesn't map directly to the new layout stays safely in the bottom unranked tray."
             ]),
             new("What does each of the 8 layouts do?",
             [
@@ -106,16 +106,16 @@ public sealed partial class FaqPage : Page
             new("How do I rename, recolor, reorder, clear, or delete a tier?",
             [
                 "Click any tier's colored label badge to open its quick editor. From there you can rename the tier, pick a new color (or enter a hex code), Move Up / Move Down, Clear its items back to the unranked tray, or Delete Tier.",
-                "Use the + Tier (or + Rank) button positioned right above the tiers whenever you want to add another row."
+                "Open the Tiers menu in the editor toolbar to add a new tier (+ Tier / + Rank), change the Tier aspect ratio, or recolor all tiers at once."
             ]),
             new("How do I delete or recolor multiple tiers at once?",
             [
-                "Click Select Multiple Tiers directly above the tiers, click the tiers you want to change (or use Select All), then click Change Color... or Delete Selected. You can also recolor every tier at once from the Layout Options (sliders) menu via Change all tier colors....",
+                "Open the Tiers menu and click Select Multiple Tiers, pick the tiers you want to change (or use Select All), then click Change Color... or Delete Selected. You can also recolor every tier at once via Tiers → Change all tier colors....",
                 "Any items inside deleted tiers are moved safely back to the bottom unranked tray, and both bulk recoloring and deletion can be undone with Ctrl+Z."
             ]),
             new("How do I reset all ranked items back to the bottom tray?",
             [
-                "Click Reset All Items next to Reset Sizes in the bottom item tray. Every placed item returns to the unranked pool (and can be undone with Ctrl+Z)."
+                "Open the Items menu in the editor toolbar and click Reset All Items. Every placed item returns to the unranked pool (and can be undone with Ctrl+Z)."
             ])
         ]),
         new("Canvas, Zooming & Panning",
@@ -144,7 +144,7 @@ public sealed partial class FaqPage : Page
             new("How do I save my tier list as a PNG image?",
             [
                 "Click Save in the editor toolbar, choose Save as PNG..., and pick where to save the file.",
-                "PNG export automatically resets temporary zoom/pan and crops tightly to your tier list's content—removing excess empty space on the right so the image is ready to share right away. Enable Include title in exported PNGs under Settings → Behavior if you also want the tier list's title rendered at the top of the image."
+                "PNG export automatically resets temporary zoom/pan and crops tightly to your tier list's content—removing excess empty space on the right so the image is ready to share right away. To display the tier list's title and an optional subtitle in both the editor and exported PNGs, enable Show title & subtitle in the Layout Options (sliders) menu, where you can also customize size, font, color, and Normal/Bold/Italic style."
             ]),
             new("How do .zip exports and imports work?",
             [

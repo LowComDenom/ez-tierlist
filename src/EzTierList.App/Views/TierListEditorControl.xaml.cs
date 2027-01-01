@@ -95,7 +95,6 @@ public sealed partial class TierListEditorControl : UserControl
     private void OnZoomReset(object s, RoutedEventArgs e) => ViewModel.ResetZoom();
     private void OnEnterFocus(object s, RoutedEventArgs e) => App.Services.SetFocusMode(true);
     private void OnExitFocus(object s, RoutedEventArgs e) => App.Services.SetFocusMode(false);
-    private void OnEnterTierSelect(object s, RoutedEventArgs e) => ViewModel.IsTierSelectionMode = true;
     private void OnExitTierSelect(object s, RoutedEventArgs e) => ViewModel.IsTierSelectionMode = false;
     private void OnSelectAllTiers(object s, RoutedEventArgs e) => ViewModel.SelectAllTiers();
     private void OnClearTierSelection(object s, RoutedEventArgs e) => ViewModel.ClearTierSelection();
@@ -111,7 +110,6 @@ public sealed partial class TierListEditorControl : UserControl
         if (ViewModel.HasSelectedTiers && await UiHelpers.ConfirmDeleteAsync(XamlRoot, "Delete selected tiers?", $"Delete {ViewModel.SelectedTierCount} selected tier(s)? Their items will move to the Unranked Pool (undoable with Ctrl+Z)."))
             await ViewModel.DeleteSelectedTiersAsync();
     }
-    private async void OnAddTier(object s, RoutedEventArgs e) => await ViewModel.AddTierAsync();
     private async void OnChooseIcon(object s, RoutedEventArgs e) { if (await App.Services.FilePicker.PickImageAsync() is { } f) await ViewModel.SetIconFromFileAsync(f.Path); }
     private async void OnClearIcon(object s, RoutedEventArgs e) => await ViewModel.ClearIconAsync();
     private void OnSaveAsTemplate(object s, RoutedEventArgs e) => SaveAsTemplateRequested?.Invoke(this, EventArgs.Empty);
@@ -119,8 +117,6 @@ public sealed partial class TierListEditorControl : UserControl
     private void OnDuplicate(object s, RoutedEventArgs e) => DuplicateListRequested?.Invoke(this, EventArgs.Empty);
     private void OnDelete(object s, RoutedEventArgs e) => DeleteListRequested?.Invoke(this, EventArgs.Empty);
     private void OnDeleteWithAssets(object s, RoutedEventArgs e) => DeleteListWithAssetsRequested?.Invoke(this, EventArgs.Empty);
-    private async void OnResetAll(object s, RoutedEventArgs e) => await ViewModel.ResetAllToUnrankedAsync();
-    private async void OnResetUnrankedSizes(object s, RoutedEventArgs e) => await ViewModel.ResetUnrankedThumbnailSizesAsync();
     private async void OnAddFiles(object s, RoutedEventArgs e) { var fs = await App.Services.FilePicker.PickFilesAsync(); if (fs.Count > 0) await ViewModel.AddFilesAsync(fs.Select(f => f.Path)); }
     private async void OnAddText(object s, RoutedEventArgs e) { if (await Dialogs.ShowAddTextItemAsync(XamlRoot) is { } r) await ViewModel.AddTextItemAsync(r.Label, r.Notes); }
     private async void OnEditItem(object? s, TierItemViewModel item) => await EditItemAsync(item);
@@ -143,30 +139,128 @@ public sealed partial class TierListEditorControl : UserControl
             await ViewModel.UpdateItemAsync(item.Id, r.Label, r.Notes, r.AssetId, r.CoverAssetId);
     }
 
+    private void OnTiersMenu(object s, RoutedEventArgs e)
+    {
+        if (ViewModel?.Document is not { } doc || s is not FrameworkElement anchor) return;
+        Flyout? flyout = null;
+        var panel = new StackPanel { Spacing = 8, Width = 240 };
+
+        Button? selectBtn = null;
+        Button? colorAllBtn = null;
+
+        if (ViewModel.SupportsAddTier)
+        {
+            var addBtn = new Button { Content = ViewModel.AddTierButtonLabel, HorizontalAlignment = HorizontalAlignment.Stretch };
+            selectBtn = new Button { Content = "Select Multiple Tiers", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = ViewModel.SupportsTierSelection };
+            addBtn.Click += async (_, _) =>
+            {
+                await ViewModel.AddTierAsync();
+                selectBtn.IsEnabled = ViewModel.SupportsTierSelection;
+                if (colorAllBtn is not null) colorAllBtn.IsEnabled = ViewModel.Tiers.Count > 0;
+            };
+            selectBtn.Click += (_, _) => { flyout?.Hide(); ViewModel.IsTierSelectionMode = true; };
+            panel.Children.Add(addBtn);
+            panel.Children.Add(selectBtn);
+        }
+
+        panel.Children.Add(UiHelpers.BuildTierAspectRatioCombo(doc.LayoutOptions, liveApply: true, a => _ = ViewModel.UpdateLayoutOptionsAsync(a)));
+
+        colorAllBtn = new Button { Content = "Change all tier colors...", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = doc.Tiers.Count > 0 };
+        colorAllBtn.Click += async (_, _) =>
+        {
+            flyout?.Hide();
+            if (ViewModel.Document is { Tiers.Count: > 0 } cur &&
+                await Dialogs.ShowTierColorPickerAsync(XamlRoot, "Change color for all tiers", cur.Tiers[0].ColorHex) is { } hex)
+                await ViewModel.SetAllTiersColorAsync(hex);
+        };
+        panel.Children.Add(colorAllBtn);
+
+        flyout = new Flyout { Content = panel };
+        App.Services.ApplyTheme(flyout);
+        flyout.ShowAt(anchor);
+    }
+
+    private void OnItemsMenu(object s, RoutedEventArgs e)
+    {
+        if (ViewModel?.Document is not { } doc || s is not FrameworkElement anchor) return;
+        Flyout? flyout = null;
+        var panel = new StackPanel { Spacing = 8, Width = 270 };
+
+        UiHelpers.AddThumbnailSizeControls(panel, doc.LayoutOptions, liveApply: true, a => _ = ViewModel.UpdateLayoutOptionsAsync(a), ViewModel.TileDimension);
+        panel.Children.Add(UiHelpers.BuildItemAspectRatioCombo(doc.LayoutOptions, liveApply: true, a => _ = ViewModel.UpdateLayoutOptionsAsync(a)));
+
+        var resetAllBtn = new Button { Content = "Reset All Items", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = ViewModel.HasPlacedItems };
+        ToolTipService.SetToolTip(resetAllBtn, "Move all ranked items back to unranked");
+        resetAllBtn.Click += async (_, _) => { flyout?.Hide(); await ViewModel.ResetAllToUnrankedAsync(); };
+        panel.Children.Add(resetAllBtn);
+
+        var resetSizesBtn = new Button { Content = "Reset Sizes", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = ViewModel.HasCustomSizedItems };
+        ToolTipService.SetToolTip(resetSizesBtn, "Reset all manually resized thumbnails to default");
+        resetSizesBtn.Click += async (_, _) => { flyout?.Hide(); await ViewModel.ResetAllThumbnailSizesAsync(); };
+        panel.Children.Add(resetSizesBtn);
+
+        flyout = new Flyout { Content = panel };
+        App.Services.ApplyTheme(flyout);
+        flyout.ShowAt(anchor);
+    }
+
     private void OnLayoutOptions(object s, RoutedEventArgs e)
     {
         if (ViewModel?.Document is not { } doc || s is not FrameworkElement anchor) return;
         Flyout? flyout = null;
-        var panel = UiHelpers.BuildLayoutOptionsEditor(doc.Layout, doc.LayoutOptions, liveApply: true, a => _ = ViewModel.UpdateLayoutOptionsAsync(a), () => flyout?.Hide(), ViewModel.TileDimension);
-        panel.Width = 280;
-        if ((LayoutMetadata.UsesTierRows(doc.Layout) || doc.Layout == TierListLayout.AlignmentChart) && doc.Tiers.Count > 0)
+        var panel = new StackPanel { Spacing = 8, Width = 280 };
+        var layoutCombo = UiHelpers.BuildLayoutCombo("Layout", (int)doc.Layout);
+        var optionsHost = new StackPanel { Spacing = 8 };
+
+        void RebuildOptionsHost()
         {
-            var colorAll = new Button { Content = "Change all tier colors...", HorizontalAlignment = HorizontalAlignment.Stretch };
-            colorAll.Click += async (_, _) =>
+            optionsHost.Children.Clear();
+            if (ViewModel?.Document is not { } cur) return;
+            var ed = UiHelpers.BuildLayoutOptionsEditor(
+                cur.Layout,
+                cur.LayoutOptions,
+                liveApply: true,
+                a => _ = ViewModel.UpdateLayoutOptionsAsync(a),
+                () => flyout?.Hide(),
+                ViewModel.TileDimension,
+                onPickCustomTitleColor: async () =>
+                {
+                    flyout?.Hide();
+                    var init = string.IsNullOrWhiteSpace(cur.LayoutOptions.TitleColorHex) ? null : cur.LayoutOptions.TitleColorHex;
+                    if (await Dialogs.ShowTierColorPickerAsync(XamlRoot, "Choose title color", init) is { } hex)
+                        await ViewModel.UpdateLayoutOptionsAsync(o => o.TitleColorHex = hex);
+                },
+                includeItemAndTierSizing: false);
+            foreach (var c in ed.Children.ToList()) { ed.Children.Remove(c); optionsHost.Children.Add(c); }
+            if (cur.Layout == TierListLayout.Bracket)
             {
-                flyout?.Hide();
-                if (await Dialogs.ShowTierColorPickerAsync(XamlRoot, "Change color for all tiers", doc.Tiers[0].ColorHex) is { } hex)
-                    await ViewModel.SetAllTiersColorAsync(hex);
-            };
-            panel.Children.Add(colorAll);
+                var clr = new Button { Content = "Clear bracket to unranked", HorizontalAlignment = HorizontalAlignment.Stretch };
+                clr.Click += async (_, _) => { flyout?.Hide(); await ViewModel.ResetAllToUnrankedAsync(); };
+                optionsHost.Children.Add(clr);
+            }
         }
-        if (doc.Layout == TierListLayout.Bracket)
+
+        layoutCombo.SelectionChanged += async (_, _) =>
         {
-            var clr = new Button { Content = "Clear bracket to unranked", HorizontalAlignment = HorizontalAlignment.Stretch };
-            clr.Click += async (_, _) => { flyout?.Hide(); await ViewModel.ResetAllToUnrankedAsync(); };
-            panel.Children.Add(clr);
-        }
-        flyout = new Flyout { Content = panel };
+            var idx = Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1);
+            var next = LayoutMetadata.All[idx];
+            if (ViewModel.Layout == next) return;
+            await ViewModel.SwitchLayoutAsync(next);
+            RebuildOptionsHost();
+        };
+
+        panel.Children.Add(layoutCombo);
+        panel.Children.Add(optionsHost);
+        RebuildOptionsHost();
+
+        var scroller = new ScrollViewer
+        {
+            MaxHeight = 560,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Padding = new Thickness(0, 0, 8, 0),
+            Content = panel
+        };
+        flyout = new Flyout { Content = scroller };
         App.Services.ApplyTheme(flyout);
         flyout.ShowAt(anchor);
     }

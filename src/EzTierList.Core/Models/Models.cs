@@ -5,6 +5,7 @@ public enum AssetKind { Image, File }
 public enum TierListLayout { Classic = 0, Pyramid, Grid, RankedList, AlignmentChart, Bracket, Spectrum, QuadrantChart }
 public enum AspectRatioPreset { Auto, Square, Portrait, Poster, Landscape, Wide }
 public enum TierAspectRatioPreset { Auto, Square, Portrait, Poster, Landscape, Wide }
+public enum TitleFontStyle { Normal, Bold, Italic }
 public enum ListSortOrder { RecentlyUpdated, NameAscending, NameDescending, MostItems, Layout }
 public enum TemplateSortOrder { RecentlyUpdated, NameAscending, NameDescending, Layout, MostStarterItems }
 
@@ -97,6 +98,12 @@ public sealed class LayoutOptions
     public TierAspectRatioPreset TierAspectRatio { get; set; } = TierAspectRatioPreset.Auto;
     public int? ItemSize { get; set; }
     public bool ShowGridTierLabels { get; set; }
+    public bool ShowTitle { get; set; }
+    public int TitleFontSize { get; set; } = 28;
+    public string TitleFontFamily { get; set; } = "";
+    public string TitleColorHex { get; set; } = "";
+    public TitleFontStyle TitleStyle { get; set; } = TitleFontStyle.Bold;
+    public string SubtitleText { get; set; } = "";
 
     public LayoutOptions Clone() => new()
     {
@@ -106,7 +113,9 @@ public sealed class LayoutOptions
         QuadrantLeftLabel = QuadrantLeftLabel, QuadrantRightLabel = QuadrantRightLabel,
         QuadrantCornerLabels = [.. QuadrantCornerLabels],
         ItemAspectRatio = ItemAspectRatio, TierAspectRatio = TierAspectRatio, ItemSize = ItemSize,
-        ShowGridTierLabels = ShowGridTierLabels
+        ShowGridTierLabels = ShowGridTierLabels,
+        ShowTitle = ShowTitle, TitleFontSize = TitleFontSize, TitleFontFamily = TitleFontFamily,
+        TitleColorHex = TitleColorHex, TitleStyle = TitleStyle, SubtitleText = SubtitleText
     };
 
     public void Normalize()
@@ -116,6 +125,11 @@ public sealed class LayoutOptions
         if (!Enum.IsDefined(ItemAspectRatio)) ItemAspectRatio = AspectRatioPreset.Auto;
         if (!Enum.IsDefined(TierAspectRatio)) TierAspectRatio = TierAspectRatioPreset.Auto;
         if (ItemSize.HasValue) ItemSize = Math.Clamp(ItemSize.Value, 56, 260);
+        TitleFontSize = Math.Clamp(TitleFontSize, 12, 72);
+        TitleFontFamily = TitleFontFamily?.Trim() ?? "";
+        TitleColorHex = TitleColorHex?.Trim() ?? "";
+        if (!Enum.IsDefined(TitleStyle)) TitleStyle = TitleFontStyle.Bold;
+        SubtitleText = SubtitleText?.Trim() ?? "";
         AlignmentColumns = NormList(AlignmentColumns, ["Lawful", "Neutral", "Chaotic"], "Col");
         AlignmentRows = NormList(AlignmentRows, ["Good", "Neutral", "Evil"], "Row");
         SpectrumLeftLabel = string.IsNullOrWhiteSpace(SpectrumLeftLabel) ? "Low" : SpectrumLeftLabel.Trim();
@@ -144,6 +158,9 @@ public static class LayoutMetadata
     public static IReadOnlyList<TierListLayout> All { get; } = Enum.GetValues<TierListLayout>();
     public static IReadOnlyList<AspectRatioPreset> ItemAspectRatios { get; } = Enum.GetValues<AspectRatioPreset>();
     public static IReadOnlyList<TierAspectRatioPreset> TierAspectRatios { get; } = Enum.GetValues<TierAspectRatioPreset>();
+    public static IReadOnlyList<TitleFontStyle> TitleFontStyles { get; } = Enum.GetValues<TitleFontStyle>();
+    public static readonly string[] BuiltInTitleFonts =
+        ["", "Segoe UI", "Bahnschrift", "Arial", "Calibri", "Verdana", "Trebuchet MS", "Georgia", "Cambria", "Times New Roman", "Impact", "Consolas", "Comic Sans MS"];
 
     public static double? GetAspectRatio(AspectRatioPreset p) => p switch
     {

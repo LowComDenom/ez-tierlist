@@ -55,12 +55,20 @@
                     <Button Padding="6,6" MinWidth="46" ToolTipService.ToolTip="Reset zoom (Ctrl+0)" Content="{x:Bind ViewModel.ZoomPercentText, Mode=OneWay}" FontSize="12" Click="OnZoomReset" />
                     <Button Padding="6,6" ToolTipService.ToolTip="Zoom in (Ctrl++)" Click="OnZoomIn"><FontIcon Glyph="&#xE710;" FontSize="12" /></Button>
                 </StackPanel>
-                <ComboBox Width="136" ToolTipService.ToolTip="Switch layout (keeps all items)" SelectedIndex="{x:Bind ViewModel.SelectedLayoutIndex, Mode=TwoWay}">
-                    <ComboBoxItem Content="Classic" /><ComboBoxItem Content="Pyramid" /><ComboBoxItem Content="Grid" /><ComboBoxItem Content="Ranked List" />
-                    <ComboBoxItem Content="Alignment Chart" /><ComboBoxItem Content="Bracket" /><ComboBoxItem Content="Spectrum" /><ComboBoxItem Content="Quadrant Chart" />
-                </ComboBox>
-                <Button Padding="7,6" ToolTipService.ToolTip="Layout &amp; aspect ratio options" Visibility="{x:Bind ViewModel.SupportsLayoutOptions, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnLayoutOptions"><FontIcon Glyph="&#xE9E9;" FontSize="13" /></Button>
                 <Button Padding="7,6" ToolTipService.ToolTip="Focus mode (hide everything except tier list)" Click="OnEnterFocus"><FontIcon Glyph="&#xE740;" FontSize="13" /></Button>
+                <Button ToolTipService.ToolTip="Tier actions &amp; options" Visibility="{x:Bind ViewModel.SupportsTiersMenu, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnTiersMenu">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Tiers" VerticalAlignment="Center" />
+                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button ToolTipService.ToolTip="Item actions &amp; thumbnail sizing" Click="OnItemsMenu">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Items" VerticalAlignment="Center" />
+                        <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Padding="7,6" ToolTipService.ToolTip="Layout, title &amp; display options" Visibility="{x:Bind ViewModel.SupportsLayoutOptions, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnLayoutOptions"><FontIcon Glyph="&#xE9E9;" FontSize="13" /></Button>
                 <Button Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Export .zip, save as PNG, or save as template">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="Save" VerticalAlignment="Center" />
@@ -95,10 +103,6 @@
         </Grid>
 
         <Grid x:Name="TierBarHost" Grid.Row="1">
-            <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind ViewModel.ShowTierActionsBar, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                <Button Content="{x:Bind ViewModel.AddTierButtonLabel, Mode=OneWay}" Visibility="{x:Bind ViewModel.SupportsAddTier, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" Click="OnAddTier" />
-                <Button Content="Select Multiple Tiers" IsEnabled="{x:Bind ViewModel.SupportsTierSelection, Mode=OneWay}" Click="OnEnterTierSelect" />
-            </StackPanel>
             <Border x:Name="TierSelectionBar" Style="{StaticResource EzSecondaryCardBorderStyle}" Padding="12,8" Visibility="{x:Bind ViewModel.IsTierSelectionMode, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                 <Grid>
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -122,8 +126,6 @@
                 <Grid>
                     <TextBlock Text="Drop images or files anywhere here" FontSize="12" Opacity="0.55" VerticalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
-                        <Button Content="Reset All Items" IsEnabled="{x:Bind ViewModel.HasPlacedItems, Mode=OneWay}" ToolTipService.ToolTip="Move all ranked items back to unranked" Click="OnResetAll" />
-                        <Button Content="Reset Sizes" IsEnabled="{x:Bind ViewModel.HasCustomSizedUnrankedItems, Mode=OneWay}" ToolTipService.ToolTip="Reset thumbnail sizes in this pool" Click="OnResetUnrankedSizes" />
                         <Button Content="+ Text Item" Click="OnAddText" />
                         <Button Style="{StaticResource AccentButtonStyle}" Content="+ Add Files" Click="OnAddFiles" />
                     </StackPanel>

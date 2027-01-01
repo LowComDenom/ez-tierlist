@@ -21,19 +21,19 @@ public sealed class CoreTests : IDisposable
         var svc = new TomlConfigService(path);
         var initial = svc.Load();
         Assert.False(initial.IsFallback);
-        Assert.Equal(("system", "medium", 6, false), (initial.Config.Appearance.Theme, initial.Config.Appearance.TileSize, initial.Config.DefaultTiers.Count, initial.Config.General.IncludeTitleInPngExport));
+        Assert.Equal(("system", "medium", 6), (initial.Config.Appearance.Theme, initial.Config.Appearance.TileSize, initial.Config.DefaultTiers.Count));
         var raw = File.ReadAllText(path);
-        foreach (var tok in new[] { "[general]", "[appearance]", "[window]", "data_dir", "include_title_in_png_export", "[[default_tiers]]" }) Assert.Contains(tok, raw);
+        foreach (var tok in new[] { "[general]", "[appearance]", "[window]", "data_dir", "[[default_tiers]]" }) Assert.Contains(tok, raw);
         Assert.Equal(Path.Combine(_tmp, "data"), svc.ResolveDataDirectory(initial.Config));
 
         var cfg = AppConfig.CreateDefault();
-        cfg.General = new() { DataDir = Path.Combine(_tmp, "custom"), ConfirmDelete = false, OpenLastListOnStartup = false, IncludeTitleInPngExport = true, LastOpenedListId = "12345678-1234-1234-1234-1234567890ab" };
+        cfg.General = new() { DataDir = Path.Combine(_tmp, "custom"), ConfirmDelete = false, OpenLastListOnStartup = false, LastOpenedListId = "12345678-1234-1234-1234-1234567890ab" };
         cfg.Appearance = new() { Theme = "dark", TileSize = "large", ShowItemLabels = false, TierLabelWidth = 128 };
         cfg.Window = new() { Width = 1440, Height = 900, SidebarExpanded = false };
         cfg.DefaultTiers = [new() { Name = "Top", Color = "#FF0000" }, new() { Name = "Low", Color = "#0000FF" }];
         svc.Save(cfg);
         var loaded = svc.Load().Config;
-        Assert.Equal((cfg.General.DataDir, false, false, true, cfg.General.LastOpenedListId), (loaded.General.DataDir, loaded.General.ConfirmDelete, loaded.General.OpenLastListOnStartup, loaded.General.IncludeTitleInPngExport, loaded.General.LastOpenedListId));
+        Assert.Equal((cfg.General.DataDir, false, false, cfg.General.LastOpenedListId), (loaded.General.DataDir, loaded.General.ConfirmDelete, loaded.General.OpenLastListOnStartup, loaded.General.LastOpenedListId));
         Assert.Equal(("dark", "large", false, 128), (loaded.Appearance.Theme, loaded.Appearance.TileSize, loaded.Appearance.ShowItemLabels, loaded.Appearance.TierLabelWidth));
         Assert.Equal((1440, 900, false), (loaded.Window.Width, loaded.Window.Height, loaded.Window.SidebarExpanded));
         Assert.Equal(("Top", "#FF0000"), (loaded.DefaultTiers[0].Name, loaded.DefaultTiers[0].Color));
@@ -337,6 +337,9 @@ public sealed class CoreTests : IDisposable
         Assert.Equal((6, 13, 3), (cls.Tiers.Count, cls.Items.Count, cls.UnrankedItemIds.Count));
         Assert.Contains(cls.Tiers, t => t.ItemIds.Count == 0);
         Assert.Equal((112, AspectRatioPreset.Auto), (cls.LayoutOptions.ItemSize, cls.LayoutOptions.ItemAspectRatio));
+        Assert.True(cls.LayoutOptions.ShowTitle);
+        Assert.Equal((28, "Segoe UI", TitleFontStyle.Bold), (cls.LayoutOptions.TitleFontSize, cls.LayoutOptions.TitleFontFamily, cls.LayoutOptions.TitleStyle));
+        Assert.False(string.IsNullOrWhiteSpace(cls.LayoutOptions.SubtitleText));
         Assert.Contains(cls.Items.Values, i => !string.IsNullOrWhiteSpace(i.CoverAssetId));
         var assetRefCounts = cls.Items.Values.Where(i => !string.IsNullOrWhiteSpace(i.AssetId))
             .GroupBy(i => i.AssetId!, StringComparer.OrdinalIgnoreCase);
@@ -355,6 +358,9 @@ public sealed class CoreTests : IDisposable
 
         var pyramid = ex.TierLists.Single(d => d.Layout == TierListLayout.Pyramid);
         Assert.Equal((AspectRatioPreset.Poster, 120), (pyramid.LayoutOptions.ItemAspectRatio, pyramid.LayoutOptions.ItemSize));
+        Assert.True(pyramid.LayoutOptions.ShowTitle);
+        Assert.Equal((24, "Georgia", TitleFontStyle.Italic, "#E5C07B"), (pyramid.LayoutOptions.TitleFontSize, pyramid.LayoutOptions.TitleFontFamily, pyramid.LayoutOptions.TitleStyle, pyramid.LayoutOptions.TitleColorHex));
+        Assert.False(string.IsNullOrWhiteSpace(pyramid.LayoutOptions.SubtitleText));
 
         var ranked = ex.TierLists.Single(d => d.Layout == TierListLayout.RankedList);
         Assert.Equal(AspectRatioPreset.Wide, ranked.LayoutOptions.ItemAspectRatio);
@@ -411,16 +417,17 @@ public sealed class CoreTests : IDisposable
         Assert.True(ah > aw);
         Assert.Equal((160.0, 80.0), (cw, ch));
         Assert.True(ew / eh <= 2.45);
-        var opts = new LayoutOptions { ItemAspectRatio = (AspectRatioPreset)99, TierAspectRatio = (TierAspectRatioPreset)99 };
+        var opts = new LayoutOptions { ItemAspectRatio = (AspectRatioPreset)99, TierAspectRatio = (TierAspectRatioPreset)99, TitleFontSize = 999, TitleStyle = (TitleFontStyle)99 };
         opts.Normalize();
-        Assert.Equal((AspectRatioPreset.Auto, TierAspectRatioPreset.Auto), (opts.ItemAspectRatio, opts.TierAspectRatio));
+        Assert.Equal((AspectRatioPreset.Auto, TierAspectRatioPreset.Auto, 72, TitleFontStyle.Bold), (opts.ItemAspectRatio, opts.TierAspectRatio, opts.TitleFontSize, opts.TitleStyle));
 
-        doc.LayoutOptions = new() { ItemAspectRatio = AspectRatioPreset.Poster, TierAspectRatio = TierAspectRatioPreset.Portrait, ItemSize = 148 };
+        doc.LayoutOptions = new() { ItemAspectRatio = AspectRatioPreset.Poster, TierAspectRatio = TierAspectRatioPreset.Portrait, ItemSize = 148, ShowTitle = true, TitleFontSize = 32, TitleFontFamily = "Georgia", TitleColorHex = "#E5C07B", TitleStyle = TitleFontStyle.Italic, SubtitleText = "Season 1" };
         doc.Items.Values.First().CustomSize = 180;
         var clampedOpts = new LayoutOptions { ItemSize = 500 }; clampedOpts.Normalize();
         Assert.Equal(260, clampedOpts.ItemSize);
         var tpl = TierTemplate.FromTierList(doc, "Anime Kit", "desc", false);
         Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (tpl.Category, tpl.LayoutOptions.ItemAspectRatio, tpl.LayoutOptions.TierAspectRatio, tpl.LayoutOptions.ItemSize));
+        Assert.Equal((true, 32, "Georgia", "#E5C07B", TitleFontStyle.Italic, "Season 1"), (tpl.LayoutOptions.ShowTitle, tpl.LayoutOptions.TitleFontSize, tpl.LayoutOptions.TitleFontFamily, tpl.LayoutOptions.TitleColorHex, tpl.LayoutOptions.TitleStyle, tpl.LayoutOptions.SubtitleText));
         var fromTpl = tpl.CreateTierList("My Anime");
         Assert.Equal("Anime", fromTpl.Category);
 
@@ -429,6 +436,7 @@ public sealed class CoreTests : IDisposable
         await new BundleArchiveService(store).ExportTierListAsync(doc, zip);
         var imp = (await new BundleArchiveService(store).ImportBundleAsync(zip)).TierList!;
         Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (imp.Category, imp.LayoutOptions.ItemAspectRatio, imp.LayoutOptions.TierAspectRatio, imp.LayoutOptions.ItemSize));
+        Assert.Equal((true, 32, "Georgia", "#E5C07B", TitleFontStyle.Italic, "Season 1"), (imp.LayoutOptions.ShowTitle, imp.LayoutOptions.TitleFontSize, imp.LayoutOptions.TitleFontFamily, imp.LayoutOptions.TitleColorHex, imp.LayoutOptions.TitleStyle, imp.LayoutOptions.SubtitleText));
         Assert.Contains(imp.Items.Values, i => i.CustomSize == 180);
 
         // Category text search and exact filter for lists and templates

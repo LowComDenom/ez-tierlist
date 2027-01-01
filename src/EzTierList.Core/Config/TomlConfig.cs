@@ -46,7 +46,6 @@ public sealed class GeneralConfig
     public string DataDir { get; set; } = "";
     public bool ConfirmDelete { get; set; } = true;
     public bool OpenLastListOnStartup { get; set; } = true;
-    public bool IncludeTitleInPngExport { get; set; }
     public string LastOpenedListId { get; set; } = "";
 }
 

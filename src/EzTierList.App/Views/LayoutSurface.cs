@@ -266,9 +266,10 @@ public sealed class LayoutSurface : ContentControl
                     var rx = tile.TransformToVisual(_exportContainer).TransformPoint(new Point(tile.ActualWidth, 0)).X;
                     if (rx > maxRightX) maxRightX = rx;
                 });
+                var minLabelW = _vm.Document.LayoutOptions.ShowTierLabels ? _vm.TierLabelWidth : 0;
                 var targetW = maxRightX > 0
-                    ? Math.Min(_exportContainer.ActualWidth, Math.Ceiling(Math.Max(maxRightX + 26, _vm.TierLabelWidth + 160)))
-                    : Math.Min(_exportContainer.ActualWidth, Math.Max(360, _vm.TierLabelWidth + 240));
+                    ? Math.Min(_exportContainer.ActualWidth, Math.Ceiling(Math.Max(maxRightX + 26, minLabelW + 160)))
+                    : Math.Min(_exportContainer.ActualWidth, Math.Max(360, minLabelW + 240));
                 _exportContainer.Width = targetW;
                 _exportContainer.MinWidth = 0;
                 _exportContainer.UpdateLayout();
@@ -278,9 +279,10 @@ public sealed class LayoutSurface : ContentControl
                 double maxItemW = 0;
                 var cards = rStack.Children.OfType<Border>().ToList();
                 foreach (var c in cards)
-                    if (c.Child is Grid cg && cg.Children.Count > 1 && cg.Children[1] is Grid sg && sg.Children.FirstOrDefault() is StackPanel sp && sp.ActualWidth > maxItemW)
+                    if (c.Child is Grid cg && cg.Children.OfType<Grid>().FirstOrDefault() is { } sg && sg.Children.FirstOrDefault() is StackPanel sp && sp.ActualWidth > maxItemW)
                         maxItemW = sp.ActualWidth;
-                var targetW = Math.Clamp(Math.Ceiling(maxItemW > 0 ? maxItemW + 82 + 44 : 420), 260, 760);
+                var badgeW = _vm.Document.LayoutOptions.ShowTierLabels ? 82 : 0;
+                var targetW = Math.Clamp(Math.Ceiling(maxItemW > 0 ? maxItemW + badgeW + 44 : 420), 260, 760);
                 foreach (var c in cards) { savedCardWidths.Add((c, c.Width)); c.Width = targetW; }
                 _exportContainer.UpdateLayout();
             }
@@ -424,6 +426,7 @@ public sealed class LayoutSurface : ContentControl
         var avail = Math.Max(420, _viewport.ActualWidth - 48);
         var tierRatio = LayoutMetadata.GetTierAspectRatio(doc.LayoutOptions.TierAspectRatio);
         var itemAr = doc.LayoutOptions.ItemAspectRatio;
+        var showLabel = doc.LayoutOptions.ShowTierLabels;
         var selecting = _vm!.IsTierSelectionMode;
         var count = _vm.Tiers.Count;
 
@@ -433,10 +436,11 @@ public sealed class LayoutSurface : ContentControl
             var selected = selecting && _vm.IsTierSelected(tier.Id);
             var cardW = pyramid ? Math.Clamp(avail * (count <= 1 ? 1.0 : 0.44 + 0.56 * i / (count - 1)), 280, avail) : double.NaN;
             var baseH = pyramid ? (doc.LayoutOptions.ItemSize ?? Math.Min(_vm.TileDimension, 112)) : _vm.EffectiveTileDimension;
+            var pyramidPad = showLabel ? 44 : 12;
             var minH = pyramid
-                ? (tierRatio.HasValue ? Math.Clamp(Math.Round(cardW / tierRatio.Value), 72, 360) : Math.Max(72.0, baseH + 44))
+                ? (tierRatio.HasValue ? Math.Clamp(Math.Round(cardW / tierRatio.Value), 72, 360) : Math.Max(72.0, baseH + pyramidPad))
                 : (tierRatio.HasValue ? Math.Clamp(Math.Round(tier.LabelWidth / tierRatio.Value), 64, 320) : Math.Max(68.0, baseH + 12));
-            var targetH = doc.LayoutOptions.ItemSize ?? (tierRatio.HasValue ? Math.Max(48, minH - (pyramid ? 44 : 12)) : baseH);
+            var targetH = doc.LayoutOptions.ItemSize ?? (tierRatio.HasValue ? Math.Max(48, minH - (pyramid ? pyramidPad : 12)) : baseH);
 
             var card = new Border { Style = UiHelpers.Styled(selected ? "EzSelectedCardBorderStyle" : "EzCardBorderStyle"), MinHeight = minH };
             if (pyramid) { card.Width = cardW; card.HorizontalAlignment = HorizontalAlignment.Center; }
@@ -444,22 +448,13 @@ public sealed class LayoutSurface : ContentControl
             else UiHelpers.AttachDrop(card, $"Place in {tier.Name}", id => _vm.MoveItemAsync(id, tier.Id), ps => _vm.AddFilesAsync(ps, tier.Id), p => _vm.AddBrowserDropAsync(p, tier.Id));
 
             var g = new Grid();
-            var badge = new Button
-            {
-                Background = ColorHelperEx.ToBrush(tier.ColorHex), Foreground = ColorHelperEx.GetContrastBrush(tier.ColorHex),
-                BorderThickness = new(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-                Content = BuildTierHeaderContent(tier.Name, pyramid ? 14 : 16, selecting, selected)
-            };
-            ToolTipService.SetToolTip(badge, selecting ? "Click to select/deselect tier" : "Click to edit tier");
-            badge.Click += (_, _) => { if (selecting) _vm.ToggleTierSelection(tier.Id); else UiHelpers.ShowTierEditFlyout(badge, _vm, tier); };
-
             var tiles = tier.Items.Select(it =>
             {
                 var (tw, th) = LayoutMetadata.GetTileSizeForHeight(it.Model.CustomSize ?? targetH, itemAr, it.NaturalAspectRatio);
                 return UiHelpers.BuildTile(it, tw, th, _vm.ShowItemLabels, _vm, x => EditItemRequested?.Invoke(this, x), nativeDrag: !selecting);
             }).ToList();
 
-            var body = new Grid { Padding = new(8, 6, 8, 6), MinHeight = pyramid ? Math.Max(56, minH - 34) : minH, IsHitTestVisible = !selecting };
+            var body = new Grid { Padding = new(8, 6, 8, 6), MinHeight = pyramid ? Math.Max(56, minH - (showLabel ? 34 : 0)) : minH, IsHitTestVisible = !selecting };
             if (tiles.Count > 0)
             {
                 var ic = UiHelpers.BuildWrappingGrid(tiles, centerLines: pyramid);
@@ -469,17 +464,35 @@ public sealed class LayoutSurface : ContentControl
             else if (pyramid)
                 body.Children.Add(new TextBlock { Text = "Drop items here", FontSize = 11, Opacity = 0.45, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
 
-            if (pyramid)
+            if (showLabel)
             {
-                g.RowDefinitions.Add(new() { Height = GridLength.Auto }); g.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
-                badge.HorizontalAlignment = HorizontalAlignment.Stretch; badge.Padding = new(10, 5, 10, 5); badge.CornerRadius = new(7, 7, 0, 0);
-                g.Children.Add(badge); Grid.SetRow(body, 1); g.Children.Add(body);
+                var badge = new Button
+                {
+                    Background = ColorHelperEx.ToBrush(tier.ColorHex), Foreground = ColorHelperEx.GetContrastBrush(tier.ColorHex),
+                    BorderThickness = new(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                    Content = BuildTierHeaderContent(tier.Name, pyramid ? 14 : 16, selecting, selected)
+                };
+                ToolTipService.SetToolTip(badge, selecting ? "Click to select/deselect tier" : "Click to edit tier");
+                badge.Click += (_, _) => { if (selecting) _vm.ToggleTierSelection(tier.Id); else UiHelpers.ShowTierEditFlyout(badge, _vm, tier); };
+
+                if (pyramid)
+                {
+                    g.RowDefinitions.Add(new() { Height = GridLength.Auto }); g.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
+                    badge.HorizontalAlignment = HorizontalAlignment.Stretch; badge.Padding = new(10, 5, 10, 5); badge.CornerRadius = new(7, 7, 0, 0);
+                    g.Children.Add(badge); Grid.SetRow(body, 1); g.Children.Add(body);
+                }
+                else
+                {
+                    g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+                    badge.Width = tier.LabelWidth; badge.MinHeight = minH; badge.VerticalAlignment = VerticalAlignment.Stretch; badge.CornerRadius = new(7, 0, 0, 7);
+                    g.Children.Add(badge); Grid.SetColumn(body, 1); g.Children.Add(body);
+                }
             }
             else
             {
-                g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-                badge.Width = tier.LabelWidth; badge.MinHeight = minH; badge.VerticalAlignment = VerticalAlignment.Stretch; badge.CornerRadius = new(7, 0, 0, 7);
-                g.Children.Add(badge); Grid.SetColumn(body, 1); g.Children.Add(body);
+                g.Children.Add(body);
+                if (selecting)
+                    g.Children.Add(new CheckBox { IsChecked = selected, MinWidth = 0, Padding = new(0), Margin = new(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false });
             }
             card.Child = g;
             stack.Children.Add(card);
@@ -514,6 +527,7 @@ public sealed class LayoutSurface : ContentControl
         var tierRatio = LayoutMetadata.GetTierAspectRatio(doc.LayoutOptions.TierAspectRatio);
         var defaultItemH = doc.LayoutOptions.ItemSize ?? (tierRatio.HasValue ? Math.Clamp(Math.Round(82 / tierRatio.Value) - 12, 56, 228) : _vm!.TileDimension);
         var minH = tierRatio.HasValue ? Math.Clamp(Math.Round(82 / tierRatio.Value), 64, 240) : Math.Max(68.0, defaultItemH + 12);
+        var showLabel = doc.LayoutOptions.ShowTierLabels;
         var selecting = _vm!.IsTierSelectionMode;
 
         foreach (var tier in _vm.Tiers)
@@ -528,15 +542,18 @@ public sealed class LayoutSurface : ContentControl
                 p => _vm.AddBrowserDropAsync(p, tier.Id));
 
             var g = new Grid();
-            g.ColumnDefinitions.Add(new() { Width = new(82) }); g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-            var badge = new Button
+            if (showLabel)
             {
-                Width = 82, MinHeight = minH - 2, VerticalAlignment = VerticalAlignment.Stretch, BorderThickness = new(0), CornerRadius = new(7, 0, 0, 7),
-                Background = ColorHelperEx.ToBrush(tier.ColorHex), Foreground = ColorHelperEx.GetContrastBrush(tier.ColorHex),
-                Content = BuildTierHeaderContent(tier.Name, 18, selecting, selected)
-            };
-            badge.Click += (_, _) => { if (selecting) _vm.ToggleTierSelection(tier.Id); else UiHelpers.ShowTierEditFlyout(badge, _vm, tier); };
-            g.Children.Add(badge);
+                g.ColumnDefinitions.Add(new() { Width = new(82) }); g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+                var badge = new Button
+                {
+                    Width = 82, MinHeight = minH - 2, VerticalAlignment = VerticalAlignment.Stretch, BorderThickness = new(0), CornerRadius = new(7, 0, 0, 7),
+                    Background = ColorHelperEx.ToBrush(tier.ColorHex), Foreground = ColorHelperEx.GetContrastBrush(tier.ColorHex),
+                    Content = BuildTierHeaderContent(tier.Name, 18, selecting, selected)
+                };
+                badge.Click += (_, _) => { if (selecting) _vm.ToggleTierSelection(tier.Id); else UiHelpers.ShowTierEditFlyout(badge, _vm, tier); };
+                g.Children.Add(badge);
+            }
 
             var slot = new Grid { Padding = new(12, 6, 12, 6), IsHitTestVisible = !selecting };
             if (occ is null)
@@ -601,7 +618,11 @@ public sealed class LayoutSurface : ContentControl
                 row.ContextFlyout = menu;
                 slot.Children.Add(row);
             }
-            Grid.SetColumn(slot, 1); g.Children.Add(slot); card.Child = g; stack.Children.Add(card);
+            if (showLabel) Grid.SetColumn(slot, 1);
+            g.Children.Add(slot);
+            if (selecting && !showLabel)
+                g.Children.Add(new CheckBox { IsChecked = selected, MinWidth = 0, Padding = new(0), Margin = new(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false });
+            card.Child = g; stack.Children.Add(card);
         }
         return stack;
     }
@@ -609,32 +630,40 @@ public sealed class LayoutSurface : ContentControl
     private UIElement RenderAlignment(TierListDocument doc)
     {
         var (cols, rows) = (doc.LayoutOptions.AlignmentColumns, doc.LayoutOptions.AlignmentRows);
+        var showHeaders = doc.LayoutOptions.ShowAlignmentHeaders;
         var tierRatio = LayoutMetadata.GetTierAspectRatio(doc.LayoutOptions.TierAspectRatio);
-        var availW = Math.Max(420, _viewport.ActualWidth - 150);
+        var availW = Math.Max(420, _viewport.ActualWidth - (showHeaders ? 150 : 48));
         var estCardW = Math.Max(170, availW / Math.Max(1, cols.Count));
         var initMinH = tierRatio.HasValue ? Math.Clamp(Math.Round(estCardW / tierRatio.Value), 96, 600) : 132;
 
         var g = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
-        g.ColumnDefinitions.Add(new() { Width = new(96) });
+        if (showHeaders) g.ColumnDefinitions.Add(new() { Width = new(96) });
         for (var c = 0; c < cols.Count; c++) g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 170 });
-        g.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        if (showHeaders) g.RowDefinitions.Add(new() { Height = GridLength.Auto });
         for (var r = 0; r < rows.Count; r++) g.RowDefinitions.Add(new() { Height = GridLength.Auto, MinHeight = initMinH });
 
-        for (var c = 0; c < cols.Count; c++)
+        var offset = showHeaders ? 1 : 0;
+        if (showHeaders)
         {
-            var h = new Border { Style = UiHelpers.Styled("EzSubtlePillBorderStyle"), Padding = new(8, 6, 8, 6), Child = new TextBlock { Text = cols[c], FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center } };
-            Grid.SetColumn(h, c + 1); g.Children.Add(h);
+            for (var c = 0; c < cols.Count; c++)
+            {
+                var h = new Border { Style = UiHelpers.Styled("EzSubtlePillBorderStyle"), Padding = new(8, 6, 8, 6), Child = new TextBlock { Text = cols[c], FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center } };
+                Grid.SetColumn(h, c + 1); g.Children.Add(h);
+            }
         }
         for (var r = 0; r < rows.Count; r++)
         {
-            var rh = new Border { Style = UiHelpers.Styled("EzSubtlePillBorderStyle"), Padding = new(8, 6, 8, 6), Child = new TextBlock { Text = rows[r], FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center } };
-            Grid.SetRow(rh, r + 1); g.Children.Add(rh);
+            if (showHeaders)
+            {
+                var rh = new Border { Style = UiHelpers.Styled("EzSubtlePillBorderStyle"), Padding = new(8, 6, 8, 6), Child = new TextBlock { Text = rows[r], FontSize = 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center } };
+                Grid.SetRow(rh, r + 1); g.Children.Add(rh);
+            }
             for (var c = 0; c < cols.Count; c++)
             {
                 var idx = r * cols.Count + c;
                 if (idx >= _vm!.Tiers.Count) continue;
                 var cell = BuildBucketCard(doc, _vm.Tiers[idx], initMinH, estCardW, doc.LayoutOptions.ItemSize ?? Math.Min(_vm.TileDimension, 100), allowReorder: false, tierRatio);
-                Grid.SetRow(cell, r + 1); Grid.SetColumn(cell, c + 1); g.Children.Add(cell);
+                Grid.SetRow(cell, r + offset); Grid.SetColumn(cell, c + offset); g.Children.Add(cell);
             }
         }
         return g;
@@ -708,7 +737,8 @@ public sealed class LayoutSurface : ContentControl
             var isChamp = r == rc;
             var rem = rc - r;
             var col = new StackPanel { Width = isChamp ? 220 : 210, Spacing = 10 };
-            col.Children.Add(new TextBlock { Text = rem switch { 0 => "Champion", 1 => "Finals", 2 => "Semifinals", 3 => "Quarterfinals", _ => $"Round {r + 1}" }, FontSize = 12, FontWeight = FontWeights.SemiBold, Opacity = isChamp ? 0.95 : 0.7, HorizontalAlignment = HorizontalAlignment.Center });
+            if (doc.LayoutOptions.ShowBracketRoundHeaders)
+                col.Children.Add(new TextBlock { Text = doc.LayoutOptions.GetBracketRoundHeader(r, rc), FontSize = 12, FontWeight = FontWeights.SemiBold, Opacity = isChamp ? 0.95 : 0.7, HorizontalAlignment = HorizontalAlignment.Center });
             var area = new Grid { MinHeight = Math.Max(220, (1 << rc) * 62) };
             var matches = isChamp ? 1 : Math.Max(1, (1 << rem) / 2);
             for (var m = 0; m < matches; m++) area.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
@@ -934,38 +964,55 @@ public sealed class LayoutSurface : ContentControl
         if (is2D)
         {
             var pb = new Border { Style = UiHelpers.Styled("EzTileBorderStyle"), CornerRadius = new(8) };
-            var corners = new (HorizontalAlignment H, VerticalAlignment V, int I)[] { (HorizontalAlignment.Left, VerticalAlignment.Top, 0), (HorizontalAlignment.Right, VerticalAlignment.Top, 1), (HorizontalAlignment.Left, VerticalAlignment.Bottom, 2), (HorizontalAlignment.Right, VerticalAlignment.Bottom, 3) };
-            foreach (var (h, v, i) in corners)
-                plane.Children.Add(new TextBlock { Text = opts.QuadrantCornerLabels.ElementAtOrDefault(i) ?? "", Margin = new(12, 10, 12, 10), FontSize = 12, FontWeight = FontWeights.SemiBold, Opacity = 0.38, HorizontalAlignment = h, VerticalAlignment = v, IsHitTestVisible = false });
+            if (opts.ShowQuadrantLabels)
+            {
+                var corners = new (HorizontalAlignment H, VerticalAlignment V, int I)[] { (HorizontalAlignment.Left, VerticalAlignment.Top, 0), (HorizontalAlignment.Right, VerticalAlignment.Top, 1), (HorizontalAlignment.Left, VerticalAlignment.Bottom, 2), (HorizontalAlignment.Right, VerticalAlignment.Bottom, 3) };
+                foreach (var (h, v, i) in corners)
+                    plane.Children.Add(new TextBlock { Text = opts.QuadrantCornerLabels.ElementAtOrDefault(i) ?? "", Margin = new(12, 10, 12, 10), FontSize = 12, FontWeight = FontWeights.SemiBold, Opacity = 0.38, HorizontalAlignment = h, VerticalAlignment = v, IsHitTestVisible = false });
+            }
             plane.Children.Add(new Rectangle { Height = 2, Style = UiHelpers.Styled("EzAxisTickRectStyle"), Opacity = 0.32, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
             plane.Children.Add(new Rectangle { Width = 2, Style = UiHelpers.Styled("EzAxisTickRectStyle"), Opacity = 0.32, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false });
             plane.Children.Add(canvas);
             pb.Child = plane;
 
-            var outer = new Grid { RowSpacing = 8, ColumnSpacing = 8 };
-            outer.RowDefinitions.Add(new() { Height = GridLength.Auto }); outer.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); outer.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            outer.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); outer.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); outer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            var top = Pill(opts.QuadrantTopLabel); top.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetColumn(top, 1); outer.Children.Add(top);
-            var bot = Pill(opts.QuadrantBottomLabel); bot.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetRow(bot, 2); Grid.SetColumn(bot, 1); outer.Children.Add(bot);
-            var lft = Pill(opts.QuadrantLeftLabel, true); lft.VerticalAlignment = VerticalAlignment.Center; Grid.SetRow(lft, 1); outer.Children.Add(lft);
-            var rgt = Pill(opts.QuadrantRightLabel, true); rgt.VerticalAlignment = VerticalAlignment.Center; Grid.SetRow(rgt, 1); Grid.SetColumn(rgt, 2); outer.Children.Add(rgt);
-            Grid.SetRow(pb, 1); Grid.SetColumn(pb, 1); outer.Children.Add(pb);
-            card.Child = outer;
+            if (opts.ShowQuadrantLabels)
+            {
+                var outer = new Grid { RowSpacing = 8, ColumnSpacing = 8 };
+                outer.RowDefinitions.Add(new() { Height = GridLength.Auto }); outer.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); outer.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                outer.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); outer.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); outer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+                var top = Pill(opts.QuadrantTopLabel); top.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetColumn(top, 1); outer.Children.Add(top);
+                var bot = Pill(opts.QuadrantBottomLabel); bot.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetRow(bot, 2); Grid.SetColumn(bot, 1); outer.Children.Add(bot);
+                var lft = Pill(opts.QuadrantLeftLabel, true); lft.VerticalAlignment = VerticalAlignment.Center; Grid.SetRow(lft, 1); outer.Children.Add(lft);
+                var rgt = Pill(opts.QuadrantRightLabel, true); rgt.VerticalAlignment = VerticalAlignment.Center; Grid.SetRow(rgt, 1); Grid.SetColumn(rgt, 2); outer.Children.Add(rgt);
+                Grid.SetRow(pb, 1); Grid.SetColumn(pb, 1); outer.Children.Add(pb);
+                card.Child = outer;
+            }
+            else
+            {
+                card.Child = pb;
+            }
         }
         else
         {
             plane.Children.Add(canvas);
-            var g = new Grid { RowSpacing = 8 };
-            g.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); g.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            g.Children.Add(plane);
-            var labels = new Grid();
-            var lp = Pill(opts.SpectrumLeftLabel); lp.HorizontalAlignment = HorizontalAlignment.Left;
-            var rp = Pill(opts.SpectrumRightLabel); rp.HorizontalAlignment = HorizontalAlignment.Right;
-            labels.Children.Add(lp);
-            labels.Children.Add(new TextBlock { Text = "Drag items along the scale or drop from the Unranked Pool", FontSize = 11, Opacity = 0.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-            labels.Children.Add(rp);
-            Grid.SetRow(labels, 1); g.Children.Add(labels);
-            card.Child = g;
+            if (opts.ShowSpectrumLabels)
+            {
+                var g = new Grid { RowSpacing = 8 };
+                g.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) }); g.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                g.Children.Add(plane);
+                var labels = new Grid();
+                var lp = Pill(opts.SpectrumLeftLabel); lp.HorizontalAlignment = HorizontalAlignment.Left;
+                var rp = Pill(opts.SpectrumRightLabel); rp.HorizontalAlignment = HorizontalAlignment.Right;
+                labels.Children.Add(lp);
+                labels.Children.Add(new TextBlock { Text = "Drag items along the scale or drop from the Unranked Pool", FontSize = 11, Opacity = 0.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+                labels.Children.Add(rp);
+                Grid.SetRow(labels, 1); g.Children.Add(labels);
+                card.Child = g;
+            }
+            else
+            {
+                card.Child = plane;
+            }
         }
 
         plane.Loaded += (_, _) => WireCanvas();

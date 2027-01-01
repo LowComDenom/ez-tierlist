@@ -399,9 +399,24 @@ public static class UiHelpers
         var flyout = new Flyout { Content = panel };
         App.Services.ApplyTheme(flyout);
 
-        var apply = new Button { Content = "Apply", Style = Styled("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        apply.Click += (_, _) => { vm.UpdateTier(tier.Id, nameBox.Text, ColorHelperEx.ToHex(picker.Color)); flyout.Hide(); };
-        panel.Children.Add(nameBox); panel.Children.Add(picker); panel.Children.Add(apply);
+        var undoPushed = false;
+        void LiveUpdate()
+        {
+            var hex = ColorHelperEx.ToHex(picker.Color);
+            var displayName = string.IsNullOrWhiteSpace(nameBox.Text) ? tier.Name : nameBox.Text.Trim();
+            if (anchor is Button b)
+            {
+                b.Background = ColorHelperEx.ToBrush(hex);
+                b.Foreground = ColorHelperEx.GetContrastBrush(hex);
+                if (b.Content is TextBlock tb) tb.Text = displayName;
+            }
+            if (vm.UpdateTier(tier.Id, nameBox.Text, hex, invalidateSurface: false, pushUndo: !undoPushed))
+                undoPushed = true;
+        }
+        nameBox.TextChanged += (_, _) => LiveUpdate();
+        picker.ColorChanged += (_, _) => LiveUpdate();
+
+        panel.Children.Add(nameBox); panel.Children.Add(picker);
 
         if (allowReorder)
         {
@@ -633,61 +648,112 @@ public static class UiHelpers
 
         switch (layout)
         {
+            case TierListLayout.Classic:
+            case TierListLayout.Pyramid:
+            case TierListLayout.RankedList:
+                AddToggle(panel, "Show tier labels", opts.ShowTierLabels, v => { if (liveApply) apply?.Invoke(o => o.ShowTierLabels = v); else opts.ShowTierLabels = v; });
+                break;
             case TierListLayout.Grid:
                 var gc = new ComboBox { Header = "Grid columns", HorizontalAlignment = HorizontalAlignment.Stretch };
                 foreach (var n in new[] { 2, 3, 4 }) gc.Items.Add(new ComboBoxItem { Content = $"{n} columns", Tag = n });
                 gc.SelectedIndex = Math.Clamp(opts.GridColumns - 2, 0, 2);
                 gc.SelectionChanged += (_, _) => { if (gc.SelectedItem is ComboBoxItem { Tag: int c }) { if (liveApply) apply?.Invoke(o => o.GridColumns = c); else opts.GridColumns = c; } };
                 panel.Children.Add(gc);
-                AddGridLabelsToggle(panel, opts, liveApply, apply);
+                AddToggle(panel, "Show tier labels", opts.ShowGridTierLabels, v => { if (liveApply) apply?.Invoke(o => o.ShowGridTierLabels = v); else opts.ShowGridTierLabels = v; });
                 break;
             case TierListLayout.AlignmentChart:
-                AddGridLabelsToggle(panel, opts, liveApply, apply);
-                AddTextOpt(panel, "Column headers (comma-separated)", string.Join(", ", opts.AlignmentColumns), v => Split(v, true), liveApply, out var cBox);
-                AddTextOpt(panel, "Row headers (comma-separated)", string.Join(", ", opts.AlignmentRows), v => Split(v, false), liveApply, out var rBox);
-                if (liveApply) AddApplyBtn(panel, () => { apply?.Invoke(o => { o.AlignmentColumns = SplitList(cBox.Text, true); o.AlignmentRows = SplitList(rBox.Text, false); }); close?.Invoke(); });
+                AddToggle(panel, "Show tier labels", opts.ShowGridTierLabels, v => { if (liveApply) apply?.Invoke(o => o.ShowGridTierLabels = v); else opts.ShowGridTierLabels = v; });
+                AddToggle(panel, "Show column & row headers", opts.ShowAlignmentHeaders, v => { if (liveApply) apply?.Invoke(o => o.ShowAlignmentHeaders = v); else opts.ShowAlignmentHeaders = v; });
+                AddLiveTextOpt(panel, "Column headers (comma-separated)", string.Join(", ", opts.AlignmentColumns), v => opts.AlignmentColumns = SplitList(v, true), liveApply, v => apply?.Invoke(o => o.AlignmentColumns = SplitList(v, true)), delayMs: 350);
+                AddLiveTextOpt(panel, "Row headers (comma-separated)", string.Join(", ", opts.AlignmentRows), v => opts.AlignmentRows = SplitList(v, true), liveApply, v => apply?.Invoke(o => o.AlignmentRows = SplitList(v, true)), delayMs: 350);
                 break;
             case TierListLayout.Bracket:
                 var bc = new ComboBox { Header = "Bracket size", HorizontalAlignment = HorizontalAlignment.Stretch };
                 foreach (var n in new[] { 4, 8, 16 }) bc.Items.Add(new ComboBoxItem { Content = $"{n} entrants", Tag = n });
                 bc.SelectedIndex = opts.BracketSize <= 4 ? 0 : opts.BracketSize <= 8 ? 1 : 2;
-                bc.SelectionChanged += (_, _) => { if (bc.SelectedItem is ComboBoxItem { Tag: int s }) { if (liveApply) apply?.Invoke(o => o.BracketSize = s); else opts.BracketSize = s; } };
+                var roundHdrPanel = new StackPanel { Spacing = 8, Visibility = opts.ShowBracketRoundHeaders ? Visibility.Visible : Visibility.Collapsed };
+                var initHeaders = opts.BracketRoundHeaders.Count > 0 ? opts.BracketRoundHeaders : LayoutOptions.GetDefaultBracketRoundHeaders(opts.BracketSize);
+                var suppressingHdrs = false;
+                var rhBox = AddLiveTextOpt(roundHdrPanel, "Round headers (comma-separated)", string.Join(", ", initHeaders),
+                    v => { if (!suppressingHdrs) opts.BracketRoundHeaders = SplitList(v, false); },
+                    liveApply,
+                    v => { if (!suppressingHdrs) apply?.Invoke(o => o.BracketRoundHeaders = SplitList(v, false)); },
+                    delayMs: 220,
+                    placeholder: "e.g. Quarterfinals, Semifinals, Finals, Champion");
+                bc.SelectionChanged += (_, _) =>
+                {
+                    if (bc.SelectedItem is ComboBoxItem { Tag: int s })
+                    {
+                        if (liveApply) apply?.Invoke(o => o.BracketSize = s); else opts.BracketSize = s;
+                        if (opts.BracketRoundHeaders.Count == 0)
+                        {
+                            suppressingHdrs = true;
+                            rhBox.Text = string.Join(", ", LayoutOptions.GetDefaultBracketRoundHeaders(s));
+                            suppressingHdrs = false;
+                        }
+                    }
+                };
                 panel.Children.Add(bc);
+                AddToggle(panel, "Show round headers", opts.ShowBracketRoundHeaders, v =>
+                {
+                    roundHdrPanel.Visibility = v ? Visibility.Visible : Visibility.Collapsed;
+                    if (liveApply) apply?.Invoke(o => o.ShowBracketRoundHeaders = v); else opts.ShowBracketRoundHeaders = v;
+                });
+                panel.Children.Add(roundHdrPanel);
                 break;
             case TierListLayout.Spectrum:
-                AddTextOpt(panel, "Left label", opts.SpectrumLeftLabel, v => opts.SpectrumLeftLabel = v, liveApply, out var sl);
-                AddTextOpt(panel, "Right label", opts.SpectrumRightLabel, v => opts.SpectrumRightLabel = v, liveApply, out var sr);
-                if (liveApply) AddApplyBtn(panel, () => { apply?.Invoke(o => { o.SpectrumLeftLabel = sl.Text; o.SpectrumRightLabel = sr.Text; }); close?.Invoke(); });
+                var specLabelsPanel = new StackPanel { Spacing = 8, Visibility = opts.ShowSpectrumLabels ? Visibility.Visible : Visibility.Collapsed };
+                AddToggle(panel, "Show labels", opts.ShowSpectrumLabels, v =>
+                {
+                    specLabelsPanel.Visibility = v ? Visibility.Visible : Visibility.Collapsed;
+                    if (liveApply) apply?.Invoke(o => o.ShowSpectrumLabels = v); else opts.ShowSpectrumLabels = v;
+                });
+                AddLiveTextOpt(specLabelsPanel, "Left label", opts.SpectrumLeftLabel, v => opts.SpectrumLeftLabel = v, liveApply, v => apply?.Invoke(o => o.SpectrumLeftLabel = v));
+                AddLiveTextOpt(specLabelsPanel, "Right label", opts.SpectrumRightLabel, v => opts.SpectrumRightLabel = v, liveApply, v => apply?.Invoke(o => o.SpectrumRightLabel = v));
+                panel.Children.Add(specLabelsPanel);
                 break;
             case TierListLayout.QuadrantChart:
-                AddTextOpt(panel, "Top axis label", opts.QuadrantTopLabel, v => opts.QuadrantTopLabel = v, liveApply, out var qt);
-                AddTextOpt(panel, "Bottom axis label", opts.QuadrantBottomLabel, v => opts.QuadrantBottomLabel = v, liveApply, out var qb);
-                AddTextOpt(panel, "Left axis label", opts.QuadrantLeftLabel, v => opts.QuadrantLeftLabel = v, liveApply, out var ql);
-                AddTextOpt(panel, "Right axis label", opts.QuadrantRightLabel, v => opts.QuadrantRightLabel = v, liveApply, out var qr);
-                AddTextOpt(panel, "Corner labels (TL, TR, BL, BR)", string.Join(", ", opts.QuadrantCornerLabels), v => opts.QuadrantCornerLabels = v.Split(',', StringSplitOptions.TrimEntries).ToList(), liveApply, out var qc);
-                if (liveApply) AddApplyBtn(panel, () => { apply?.Invoke(o => { o.QuadrantTopLabel = qt.Text; o.QuadrantBottomLabel = qb.Text; o.QuadrantLeftLabel = ql.Text; o.QuadrantRightLabel = qr.Text; o.QuadrantCornerLabels = qc.Text.Split(',', StringSplitOptions.TrimEntries).ToList(); }); close?.Invoke(); });
+                var quadLabelsPanel = new StackPanel { Spacing = 8, Visibility = opts.ShowQuadrantLabels ? Visibility.Visible : Visibility.Collapsed };
+                AddToggle(panel, "Show labels", opts.ShowQuadrantLabels, v =>
+                {
+                    quadLabelsPanel.Visibility = v ? Visibility.Visible : Visibility.Collapsed;
+                    if (liveApply) apply?.Invoke(o => o.ShowQuadrantLabels = v); else opts.ShowQuadrantLabels = v;
+                });
+                AddLiveTextOpt(quadLabelsPanel, "Top axis label", opts.QuadrantTopLabel, v => opts.QuadrantTopLabel = v, liveApply, v => apply?.Invoke(o => o.QuadrantTopLabel = v));
+                AddLiveTextOpt(quadLabelsPanel, "Bottom axis label", opts.QuadrantBottomLabel, v => opts.QuadrantBottomLabel = v, liveApply, v => apply?.Invoke(o => o.QuadrantBottomLabel = v));
+                AddLiveTextOpt(quadLabelsPanel, "Left axis label", opts.QuadrantLeftLabel, v => opts.QuadrantLeftLabel = v, liveApply, v => apply?.Invoke(o => o.QuadrantLeftLabel = v));
+                AddLiveTextOpt(quadLabelsPanel, "Right axis label", opts.QuadrantRightLabel, v => opts.QuadrantRightLabel = v, liveApply, v => apply?.Invoke(o => o.QuadrantRightLabel = v));
+                AddLiveTextOpt(quadLabelsPanel, "Corner labels (TL, TR, BL, BR)", string.Join(", ", opts.QuadrantCornerLabels), v => opts.QuadrantCornerLabels = SplitList(v, false), liveApply, v => apply?.Invoke(o => o.QuadrantCornerLabels = SplitList(v, false)));
+                panel.Children.Add(quadLabelsPanel);
                 break;
         }
         return panel;
 
-        void Split(string txt, bool isCols) { var l = SplitList(txt, true); if (isCols) opts.AlignmentColumns = l; else opts.AlignmentRows = l; }
         static List<string> SplitList(string txt, bool dropEmpty) => txt.Split(',', (dropEmpty ? StringSplitOptions.RemoveEmptyEntries : StringSplitOptions.None) | StringSplitOptions.TrimEntries).ToList();
-        static void AddTextOpt(StackPanel p, string hdr, string val, Action<string> onEdit, bool live, out TextBox tb)
+        static TextBox AddLiveTextOpt(StackPanel p, string hdr, string val, Action<string> onEdit, bool live, Action<string>? onLive, int delayMs = 220, string? placeholder = null)
         {
-            tb = new TextBox { Header = hdr, Text = val };
-            if (!live) { var local = tb; tb.TextChanged += (_, _) => onEdit(local.Text); }
+            var tb = new TextBox { Header = hdr, Text = val };
+            if (!string.IsNullOrEmpty(placeholder)) tb.PlaceholderText = placeholder;
+            CancellationTokenSource? cts = null;
+            tb.TextChanged += (_, _) =>
+            {
+                var txt = tb.Text;
+                if (!live) { onEdit(txt); return; }
+                cts?.Cancel();
+                var localCts = cts = new CancellationTokenSource();
+                _ = Task.Run(async () =>
+                {
+                    try { await Task.Delay(delayMs, localCts.Token); p.DispatcherQueue?.TryEnqueue(() => onLive?.Invoke(txt)); }
+                    catch (OperationCanceledException) { }
+                }, localCts.Token);
+            };
             p.Children.Add(tb);
+            return tb;
         }
-        static void AddApplyBtn(StackPanel p, Action onClick)
+        static void AddToggle(StackPanel p, string hdr, bool initial, Action<bool> onChanged)
         {
-            var b = new Button { Content = "Apply", Style = Styled("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch };
-            b.Click += (_, _) => onClick();
-            p.Children.Add(b);
-        }
-        static void AddGridLabelsToggle(StackPanel p, LayoutOptions o, bool live, Action<Action<LayoutOptions>>? onApply)
-        {
-            var sw = new ToggleSwitch { Header = "Show tier labels", OffContent = "Off", OnContent = "On", IsOn = o.ShowGridTierLabels };
-            sw.Toggled += (_, _) => { if (live) onApply?.Invoke(x => x.ShowGridTierLabels = sw.IsOn); else o.ShowGridTierLabels = sw.IsOn; };
+            var sw = new ToggleSwitch { Header = hdr, OffContent = "Off", OnContent = "On", IsOn = initial };
+            sw.Toggled += (_, _) => onChanged(sw.IsOn);
             p.Children.Add(sw);
         }
     }

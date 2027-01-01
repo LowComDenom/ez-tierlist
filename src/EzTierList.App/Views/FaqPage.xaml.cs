@@ -98,7 +98,7 @@ public sealed partial class FaqPage : Page
             ]),
             new("How do I change columns, bracket size, or axis labels?",
             [
-                "Click the sliders icon (Layout & aspect ratio options) right next to the layout dropdown in the toolbar. Depending on the active layout, you can adjust Grid columns, toggle Show tier labels on Grid or Alignment Chart, edit Alignment Chart row/column headers, set Bracket size (4, 8, or 16), or edit Spectrum and Quadrant Chart labels."
+                "Click the sliders icon (Layout Options) in the editor toolbar. Depending on the active layout, you can show or hide tier labels, hide Alignment Chart column/row headers, hide or rename Bracket round headers, hide or edit Spectrum and Quadrant Chart labels, adjust Grid columns, or change Bracket size (4, 8, or 16). All changes update and render in real time."
             ])
         ]),
         new("Managing Tiers",

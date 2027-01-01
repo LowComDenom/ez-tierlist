@@ -165,6 +165,25 @@ public sealed partial class TierListEditorControl : UserControl
 
         panel.Children.Add(UiHelpers.BuildTierAspectRatioCombo(doc.LayoutOptions, liveApply: true, a => _ = ViewModel.UpdateLayoutOptionsAsync(a)));
 
+        var usesGridLabels = doc.Layout is TierListLayout.Grid or TierListLayout.AlignmentChart;
+        var showLabelsSw = new ToggleSwitch
+        {
+            Header = "Show tier labels",
+            OffContent = "Off",
+            OnContent = "On",
+            IsOn = usesGridLabels ? doc.LayoutOptions.ShowGridTierLabels : doc.LayoutOptions.ShowTierLabels
+        };
+        showLabelsSw.Toggled += (_, _) =>
+        {
+            var on = showLabelsSw.IsOn;
+            _ = ViewModel.UpdateLayoutOptionsAsync(o =>
+            {
+                if (usesGridLabels) o.ShowGridTierLabels = on;
+                else o.ShowTierLabels = on;
+            });
+        };
+        panel.Children.Add(showLabelsSw);
+
         colorAllBtn = new Button { Content = "Change all tier colors...", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = doc.Tiers.Count > 0 };
         colorAllBtn.Click += async (_, _) =>
         {

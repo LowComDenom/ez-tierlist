@@ -369,7 +369,10 @@ public sealed class CoreTests : IDisposable
         var align = ex.TierLists.Single(d => d.Layout == TierListLayout.AlignmentChart);
         Assert.Equal((TierAspectRatioPreset.Square, false, 9), (align.LayoutOptions.TierAspectRatio, align.LayoutOptions.ShowGridTierLabels, align.Tiers.Count));
 
-        Assert.True(ex.TierLists.Single(d => d.Layout == TierListLayout.Bracket).BracketSlots.ContainsKey("r3_s0"));
+        var bracket = ex.TierLists.Single(d => d.Layout == TierListLayout.Bracket);
+        Assert.True(bracket.BracketSlots.ContainsKey("r3_s0"));
+        Assert.Equal("Opening Round", bracket.LayoutOptions.GetBracketRoundHeader(0, bracket.GetBracketRoundCount()));
+        Assert.Equal("Winner", bracket.LayoutOptions.GetBracketRoundHeader(3, bracket.GetBracketRoundCount()));
         Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.Spectrum).ItemPositions.Count);
         Assert.Equal(4, ex.TierLists.Single(d => d.Layout == TierListLayout.QuadrantChart).ItemPositions.Count);
 
@@ -421,12 +424,20 @@ public sealed class CoreTests : IDisposable
         opts.Normalize();
         Assert.Equal((AspectRatioPreset.Auto, TierAspectRatioPreset.Auto, 72, TitleFontStyle.Bold), (opts.ItemAspectRatio, opts.TierAspectRatio, opts.TitleFontSize, opts.TitleStyle));
 
-        doc.LayoutOptions = new() { ItemAspectRatio = AspectRatioPreset.Poster, TierAspectRatio = TierAspectRatioPreset.Portrait, ItemSize = 148, ShowTitle = true, TitleFontSize = 32, TitleFontFamily = "Georgia", TitleColorHex = "#E5C07B", TitleStyle = TitleFontStyle.Italic, SubtitleText = "Season 1" };
+        doc.LayoutOptions = new() { ItemAspectRatio = AspectRatioPreset.Poster, TierAspectRatio = TierAspectRatioPreset.Portrait, ItemSize = 148, ShowTierLabels = false, ShowAlignmentHeaders = false, ShowBracketRoundHeaders = false, BracketRoundHeaders = ["R1", "", "Final", "Champ"], ShowSpectrumLabels = false, ShowQuadrantLabels = false, ShowTitle = true, TitleFontSize = 32, TitleFontFamily = "Georgia", TitleColorHex = "#E5C07B", TitleStyle = TitleFontStyle.Italic, SubtitleText = "Season 1" };
+        Assert.Equal(["Semifinals", "Finals", "Champion"], LayoutOptions.GetDefaultBracketRoundHeaders(4));
+        Assert.Equal(["Quarterfinals", "Semifinals", "Finals", "Champion"], LayoutOptions.GetDefaultBracketRoundHeaders(8));
+        Assert.Equal(5, LayoutOptions.GetDefaultBracketRoundHeaders(16).Count);
+        Assert.Equal("R1", doc.LayoutOptions.GetBracketRoundHeader(0, 3));
+        Assert.Equal("Semifinals", doc.LayoutOptions.GetBracketRoundHeader(1, 3));
+        Assert.Equal("Champ", doc.LayoutOptions.GetBracketRoundHeader(3, 3));
         doc.Items.Values.First().CustomSize = 180;
         var clampedOpts = new LayoutOptions { ItemSize = 500 }; clampedOpts.Normalize();
         Assert.Equal(260, clampedOpts.ItemSize);
+        Assert.True(clampedOpts.ShowTierLabels && clampedOpts.ShowAlignmentHeaders && clampedOpts.ShowBracketRoundHeaders && clampedOpts.ShowSpectrumLabels && clampedOpts.ShowQuadrantLabels);
         var tpl = TierTemplate.FromTierList(doc, "Anime Kit", "desc", false);
         Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (tpl.Category, tpl.LayoutOptions.ItemAspectRatio, tpl.LayoutOptions.TierAspectRatio, tpl.LayoutOptions.ItemSize));
+        Assert.Equal((false, false, false, false, false), (tpl.LayoutOptions.ShowTierLabels, tpl.LayoutOptions.ShowAlignmentHeaders, tpl.LayoutOptions.ShowBracketRoundHeaders, tpl.LayoutOptions.ShowSpectrumLabels, tpl.LayoutOptions.ShowQuadrantLabels));
         Assert.Equal((true, 32, "Georgia", "#E5C07B", TitleFontStyle.Italic, "Season 1"), (tpl.LayoutOptions.ShowTitle, tpl.LayoutOptions.TitleFontSize, tpl.LayoutOptions.TitleFontFamily, tpl.LayoutOptions.TitleColorHex, tpl.LayoutOptions.TitleStyle, tpl.LayoutOptions.SubtitleText));
         var fromTpl = tpl.CreateTierList("My Anime");
         Assert.Equal("Anime", fromTpl.Category);
@@ -436,6 +447,8 @@ public sealed class CoreTests : IDisposable
         await new BundleArchiveService(store).ExportTierListAsync(doc, zip);
         var imp = (await new BundleArchiveService(store).ImportBundleAsync(zip)).TierList!;
         Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (imp.Category, imp.LayoutOptions.ItemAspectRatio, imp.LayoutOptions.TierAspectRatio, imp.LayoutOptions.ItemSize));
+        Assert.Equal((false, false, false, false, false), (imp.LayoutOptions.ShowTierLabels, imp.LayoutOptions.ShowAlignmentHeaders, imp.LayoutOptions.ShowBracketRoundHeaders, imp.LayoutOptions.ShowSpectrumLabels, imp.LayoutOptions.ShowQuadrantLabels));
+        Assert.Equal(["R1", "", "Final", "Champ"], imp.LayoutOptions.BracketRoundHeaders);
         Assert.Equal((true, 32, "Georgia", "#E5C07B", TitleFontStyle.Italic, "Season 1"), (imp.LayoutOptions.ShowTitle, imp.LayoutOptions.TitleFontSize, imp.LayoutOptions.TitleFontFamily, imp.LayoutOptions.TitleColorHex, imp.LayoutOptions.TitleStyle, imp.LayoutOptions.SubtitleText));
         Assert.Contains(imp.Items.Values, i => i.CustomSize == 180);
 

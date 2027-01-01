@@ -302,16 +302,17 @@ public sealed partial class TierListEditorViewModel : ObservableObject
         d.Touch(); return true;
     });
 
-    public void UpdateTier(Guid id, string name, string hex)
+    public bool UpdateTier(Guid id, string name, string hex, bool invalidateSurface = true, bool pushUndo = true)
     {
-        if (Document?.Tiers.FirstOrDefault(t => t.Id == id) is not { } row) return;
+        if (Document?.Tiers.FirstOrDefault(t => t.Id == id) is not { } row) return false;
         var trimmed = string.IsNullOrWhiteSpace(name) ? row.Name : name.Trim();
-        if (row.Name == trimmed && string.Equals(row.ColorHex, hex, StringComparison.OrdinalIgnoreCase)) return;
-        _history.Push(Document.DeepClone()); SyncUndo();
+        if (row.Name == trimmed && string.Equals(row.ColorHex, hex, StringComparison.OrdinalIgnoreCase)) return false;
+        if (pushUndo) { _history.Push(Document.DeepClone()); SyncUndo(); }
         row.Name = trimmed; row.ColorHex = hex; Document.Touch();
         if (Tiers.FirstOrDefault(t => t.Id == id) is { } vm) { vm.Name = trimmed; vm.ColorHex = hex; }
-        LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
+        if (invalidateSurface) LayoutSurfaceInvalidated?.Invoke(this, EventArgs.Empty);
         ScheduleSave();
+        return true;
     }
 
     public Task MoveTierAsync(Guid id, int delta) => MutateAsync(d => d.MoveTier(id, delta));

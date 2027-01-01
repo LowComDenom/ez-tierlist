@@ -84,6 +84,11 @@ internal static class ExampleBundleGenerator
                         doc.LayoutOptions.TierAspectRatio = TierAspectRatioPreset.Square;
                         doc.LayoutOptions.ShowGridTierLabels = false;
                         break;
+
+                    case TierListLayout.Bracket:
+                        doc.LayoutOptions.ShowBracketRoundHeaders = true;
+                        doc.LayoutOptions.BracketRoundHeaders = ["Opening Round", "Semifinals", "Grand Final", "Winner"];
+                        break;
                 }
             }
 

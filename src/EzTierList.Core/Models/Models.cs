@@ -97,7 +97,13 @@ public sealed class LayoutOptions
     public AspectRatioPreset ItemAspectRatio { get; set; } = AspectRatioPreset.Auto;
     public TierAspectRatioPreset TierAspectRatio { get; set; } = TierAspectRatioPreset.Auto;
     public int? ItemSize { get; set; }
+    public bool ShowTierLabels { get; set; } = true;
     public bool ShowGridTierLabels { get; set; }
+    public bool ShowAlignmentHeaders { get; set; } = true;
+    public bool ShowBracketRoundHeaders { get; set; } = true;
+    public List<string> BracketRoundHeaders { get; set; } = [];
+    public bool ShowSpectrumLabels { get; set; } = true;
+    public bool ShowQuadrantLabels { get; set; } = true;
     public bool ShowTitle { get; set; }
     public int TitleFontSize { get; set; } = 28;
     public string TitleFontFamily { get; set; } = "";
@@ -113,7 +119,10 @@ public sealed class LayoutOptions
         QuadrantLeftLabel = QuadrantLeftLabel, QuadrantRightLabel = QuadrantRightLabel,
         QuadrantCornerLabels = [.. QuadrantCornerLabels],
         ItemAspectRatio = ItemAspectRatio, TierAspectRatio = TierAspectRatio, ItemSize = ItemSize,
-        ShowGridTierLabels = ShowGridTierLabels,
+        ShowTierLabels = ShowTierLabels, ShowGridTierLabels = ShowGridTierLabels,
+        ShowAlignmentHeaders = ShowAlignmentHeaders,
+        ShowBracketRoundHeaders = ShowBracketRoundHeaders, BracketRoundHeaders = [.. BracketRoundHeaders],
+        ShowSpectrumLabels = ShowSpectrumLabels, ShowQuadrantLabels = ShowQuadrantLabels,
         ShowTitle = ShowTitle, TitleFontSize = TitleFontSize, TitleFontFamily = TitleFontFamily,
         TitleColorHex = TitleColorHex, TitleStyle = TitleStyle, SubtitleText = SubtitleText
     };
@@ -125,6 +134,7 @@ public sealed class LayoutOptions
         if (!Enum.IsDefined(ItemAspectRatio)) ItemAspectRatio = AspectRatioPreset.Auto;
         if (!Enum.IsDefined(TierAspectRatio)) TierAspectRatio = TierAspectRatioPreset.Auto;
         if (ItemSize.HasValue) ItemSize = Math.Clamp(ItemSize.Value, 56, 260);
+        BracketRoundHeaders = (BracketRoundHeaders ?? []).Select(s => s?.Trim() ?? "").Take(5).ToList();
         TitleFontSize = Math.Clamp(TitleFontSize, 12, 72);
         TitleFontFamily = TitleFontFamily?.Trim() ?? "";
         TitleColorHex = TitleColorHex?.Trim() ?? "";
@@ -142,6 +152,26 @@ public sealed class LayoutOptions
         while (QuadrantCornerLabels.Count < 4) QuadrantCornerLabels.Add("");
         if (QuadrantCornerLabels.Count > 4) QuadrantCornerLabels = QuadrantCornerLabels.Take(4).ToList();
         for (var i = 0; i < 4; i++) QuadrantCornerLabels[i] = QuadrantCornerLabels[i]?.Trim() ?? "";
+    }
+
+    public static List<string> GetDefaultBracketRoundHeaders(int bracketSize)
+    {
+        var rc = bracketSize <= 4 ? 2 : bracketSize <= 8 ? 3 : 4;
+        var list = new List<string>(rc + 1);
+        for (var r = 0; r <= rc; r++)
+        {
+            var rem = rc - r;
+            list.Add(rem switch { 0 => "Champion", 1 => "Finals", 2 => "Semifinals", 3 => "Quarterfinals", _ => $"Round {r + 1}" });
+        }
+        return list;
+    }
+
+    public string GetBracketRoundHeader(int round, int roundCount)
+    {
+        if (BracketRoundHeaders is { Count: > 0 } && round >= 0 && round < BracketRoundHeaders.Count && !string.IsNullOrWhiteSpace(BracketRoundHeaders[round]))
+            return BracketRoundHeaders[round];
+        var rem = roundCount - round;
+        return rem switch { 0 => "Champion", 1 => "Finals", 2 => "Semifinals", 3 => "Quarterfinals", _ => $"Round {round + 1}" };
     }
 
     private static List<string> NormList(List<string>? raw, string[] defs, string prefix)

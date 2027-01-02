@@ -53,7 +53,8 @@ public sealed class ListsWorkspacePage : Page {
             OnBatchExport: (sel, zip) => ViewModel.ExportManyAsync(sel.Select(s => s.Id).ToList(), zip),
             OnBatchDelete: sel => ViewModel.DeleteManyAsync(sel.Select(s => s.Id).ToList()),
             OnDeleteWithAssets: async x => { if (await UiHelpers.ConfirmDeleteListWithAssetsAsync(XamlRoot, x.Title)) await ViewModel.DeleteByIdWithAssetsAsync(x.Id); },
-            WrapAction: RunSafe));
+            WrapAction: RunSafe,
+            InitialSortIndex: (int)App.Services.Config.GetDefaultListSortEnum()));
         browser.FilterChanged += (vis, tot, filtered) => gridHdr.Text = filtered ? $"All Lists ({vis} of {tot})" : $"All Lists ({tot})";
 
         var editor = new TierListEditorControl(ViewModel, RunSafe);

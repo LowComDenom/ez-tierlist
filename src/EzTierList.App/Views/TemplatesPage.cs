@@ -56,7 +56,8 @@ public sealed class TemplatesPage : Page {
                 if (candidates.Count > toDelete.Count) detail += $" Kept {candidates.Count - toDelete.Count} file(s) still used by other lists or templates.";
                 svc.Notify("Template & stored items deleted", detail, InfoBarSeverity.Informational);
             },
-            DeleteWithAssetsLabel: "Delete template & stored items"));
+            DeleteWithAssetsLabel: "Delete template & stored items",
+            InitialSortIndex: (int)svc.Config.GetDefaultTemplateSortEnum()));
 
         var actions = Ui.HStack(8,
             Ui.Btn("Restore Built-in", async () => { var n = await svc.TemplateRepository.RestoreSeedTemplatesAsync(); await ReloadAsync(); svc.Notify("Built-in templates", n > 0 ? $"Restored {n} template(s)." : "All built-in templates are present.", InfoBarSeverity.Success); }),

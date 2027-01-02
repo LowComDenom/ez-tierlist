@@ -22,7 +22,7 @@ public sealed partial class MainWindow : Window {
         ApplyWindowConfig(false); ApplyTheme();
 
         RootGrid.Loaded += (_, _) => { if (!_loadedOnce) { _loadedOnce = true; ApplyWindowConfig(false); } };
-        _services.ConfigChanged += (_, _) => DispatcherQueue.TryEnqueue(ApplyTheme);
+        _services.ConfigChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { ApplyTheme(); SyncSidebarFromConfig(); });
         _services.ConfigReloaded += (_, _) => DispatcherQueue.TryEnqueue(() => ApplyWindowConfig(true));
         _services.FocusModeChanged += (_, on) => DispatcherQueue.TryEnqueue(() => { if (on) { _paneWasOpen = NavView.IsPaneOpen; NavView.IsPaneVisible = false; } else { NavView.IsPaneVisible = true; NavView.IsPaneOpen = _paneWasOpen; } });
         _services.NotificationRequested += (_, n) => DispatcherQueue.TryEnqueue(() => { StatusInfoBar.Title = n.Title; StatusInfoBar.Message = n.Message; StatusInfoBar.Severity = n.Severity; StatusInfoBar.IsOpen = true; });
@@ -39,6 +39,17 @@ public sealed partial class MainWindow : Window {
     public async Task OpenTemplateAsNewListAsync(TierTemplate t, string title, string? desc = null, string? cat = null) {
         var doc = t.CreateTierList(title); if (!string.IsNullOrWhiteSpace(desc)) doc.Description = desc.Trim(); if (!string.IsNullOrWhiteSpace(cat)) doc.Category = cat.Trim();
         await _services.TierListRepository.SaveAsync(doc); OpenListInWorkspace(doc.Id);
+    }
+
+    public (int Width, int Height) CurrentWindowSize => (_appWindow.Size.Width, _appWindow.Size.Height);
+    public void ApplyConfiguredWindowSize() => ApplyWindowConfig(true);
+
+    private void SyncSidebarFromConfig() {
+        if (!_services.IsFocusMode && NavView.IsPaneOpen != _services.Config.Window.SidebarExpanded) {
+            _applyingWindowConfig = true; _settleTimer.Stop();
+            NavView.IsPaneOpen = _services.Config.Window.SidebarExpanded;
+            _settleTimer.Start();
+        }
     }
 
     private void ApplyWindowConfig(bool restoreIfMax) {

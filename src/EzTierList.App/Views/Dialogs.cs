@@ -23,7 +23,7 @@ public static class Dialogs {
         var titleBox = Ui.Box("Title", "Untitled Tier List", "e.g. Favorite Indie Games");
         var descBox = Ui.Box("Description (optional)", ph: "Leave blank to inherit template description", height: 64);
         var catBox = Ui.Box("Category (optional)", ph: "e.g. Anime, Video Games, Documents");
-        var (layoutCombo, hint) = (UiHelpers.BuildLayoutCombo("Layout"), Ui.Text("", 12, opacity: 0.7, wrap: true));
+        var (layoutCombo, hint) = (UiHelpers.BuildLayoutCombo("Layout", (int)App.Services.Config.GetDefaultLayoutEnum()), Ui.Text("", 12, opacity: 0.7, wrap: true));
 
         List<PickerOpt> opts = [new(null, "Blank (default tiers from config.toml)", "Creates an empty tier list using the selected layout.")];
         foreach (var t in templates) {
@@ -83,7 +83,17 @@ public static class Dialogs {
     }
 
     public static async Task<TierTemplate?> ShowTemplateEditorAsync(XamlRoot root, AppServices svc, TierTemplate? existing = null) {
-        var copy = existing is not null ? existing.DeepClone() : new TierTemplate { Name = "New Template", Tiers = svc.Config.DefaultTiers.Select(d => d.Clone()).ToList() };
+        TierTemplate copy;
+        if (existing is not null) copy = existing.DeepClone();
+        else {
+            var defLayout = svc.Config.GetDefaultLayoutEnum();
+            copy = new TierTemplate {
+                Name = "New Template", Layout = defLayout,
+                Tiers = defLayout == TierListLayout.Classic ? svc.Config.DefaultTiers.Select(d => d.Clone()).ToList()
+                    : LayoutMetadata.UsesTierRows(defLayout) ? TierListDocument.CreateDefaultTierDefinitions(defLayout) : [],
+                LayoutOptions = new() { ItemAspectRatio = svc.Config.GetDefaultAspectRatioEnum(), ShowTierLabels = svc.Config.Editor.ShowTierLabelsByDefault, ShowTitle = svc.Config.Editor.ShowTitleByDefault }
+            };
+        }
         copy.LayoutOptions ??= new();
 
         var (iconImg, iconPh, iconTxt) = (new Image { Stretch = Stretch.UniformToFill }, Ui.Icon("\uE8F1", 18).Align(opacity: 0.6), Ui.Text("", opacity: 0.8, trim: true).Align(v: VerticalAlignment.Center));

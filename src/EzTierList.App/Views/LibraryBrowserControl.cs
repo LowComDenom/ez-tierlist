@@ -7,7 +7,7 @@ public sealed record LibraryBrowserConfig<T>(
     Func<IEnumerable<T>, string?, int, string?, IReadOnlyList<T>> FilterAndSort, Func<List<T>, string> BatchExportName,
     Func<T, Task> OnPrimary, Func<T, Task>? OnEdit, Func<T, Task> OnDuplicate, Func<T, Task> OnExport, Func<T, Task> OnDelete,
     Func<List<T>, Task> OnBatchDuplicate, Func<List<T>, string, Task> OnBatchExport, Func<List<T>, Task> OnBatchDelete,
-    Func<T, Task>? OnDeleteWithAssets = null, Func<Func<Task>, Task>? WrapAction = null, string DeleteWithAssetsLabel = "Delete list & stored items");
+    Func<T, Task>? OnDeleteWithAssets = null, Func<Func<Task>, Task>? WrapAction = null, string DeleteWithAssetsLabel = "Delete list & stored items", int InitialSortIndex = 0);
 
 public sealed class LibraryBrowserControl : UserControl {
     private const string AllCategories = "All categories";
@@ -24,10 +24,10 @@ public sealed class LibraryBrowserControl : UserControl {
     private void Init<T>(Func<IReadOnlyList<T>> getSource, LibraryBrowserConfig<T> cfg) {
         Task Run(Func<Task> fn) => App.Services.RunSafeAsync(() => cfg.WrapAction is not null ? cfg.WrapAction(fn) : fn());
         HashSet<Guid> selectedIds = []; List<T> visible = []; Dictionary<Guid, Action<bool>> cardUpdaters = [];
-        bool isSelecting = false, updatingCats = false; string searchQuery = "", selectedCat = AllCategories; var sortIndex = 0;
+        bool isSelecting = false, updatingCats = false; string searchQuery = "", selectedCat = AllCategories; var sortIndex = Math.Clamp(cfg.InitialSortIndex, 0, Math.Max(0, cfg.SortLabels.Length - 1));
 
         var (searchBox, catCombo, clearBtn, sortCombo) = (new TextBox { Width = 280, PlaceholderText = cfg.SearchPlaceholder }, new ComboBox { Width = 164 }, Ui.Btn("Clear"), new ComboBox { Width = 176 });
-        foreach (var lbl in cfg.SortLabels) sortCombo.Items.Add(lbl); sortCombo.SelectedIndex = 0;
+        foreach (var lbl in cfg.SortLabels) sortCombo.Items.Add(lbl); sortCombo.SelectedIndex = sortIndex;
 
         var (selectBtn, doneBtn, selectAllBtn, clearSelBtn) = (Ui.Btn("Select"), Ui.Btn("Done"), Ui.Btn("Select All"), Ui.Btn("Clear"));
         var (dupSelBtn, expSelBtn, delSelBtn) = (Ui.Btn("Duplicate"), Ui.Btn("Export .zip", accent: true), Ui.Btn("Delete"));

@@ -11,7 +11,7 @@ public sealed record TierMakerTemplateDetails(
 public sealed record TierMakerImportOptions(
     string? TitleOverride = null, string? DescriptionOverride = null, string? CategoryOverride = null,
     TierListLayout Layout = TierListLayout.Classic, AspectRatioPreset? AspectRatioOverride = null,
-    bool UseMutedPalette = false, bool IncludeCoverIcon = true);
+    bool UseMutedPalette = false, bool IncludeCoverIcon = true, int MaxParallelDownloads = 10);
 
 public sealed record TierMakerImportProgress(int Completed, int Total, int Failed, string StatusMessage);
 public sealed record TierMakerImportResult(TierTemplate Template, int ImportedImageCount, int FailedImageCount, IReadOnlyList<string> Warnings);

@@ -167,9 +167,18 @@ public sealed class TierListEditorControl : UserControl {
         }
 
         _vm.StateChanged += Sync;
-        Loaded += (_, _) => { App.Services.FocusModeChanged += SyncFocus; SyncFocus(null, App.Services.IsFocusMode); Sync(); };
-        Unloaded += (_, _) => App.Services.FocusModeChanged -= SyncFocus;
+        void OnConfigChanged(object? s, EventArgs e) => DispatcherQueue.TryEnqueue(SyncPoolFromConfig);
+        Loaded += (_, _) => { App.Services.FocusModeChanged += SyncFocus; App.Services.ConfigChanged += OnConfigChanged; SyncFocus(null, App.Services.IsFocusMode); SyncPoolFromConfig(); Sync(); };
+        Unloaded += (_, _) => { App.Services.FocusModeChanged -= SyncFocus; App.Services.ConfigChanged -= OnConfigChanged; };
         Sync(); RenderUnranked();
+    }
+
+    private void SyncPoolFromConfig() {
+        if (_movingPool || _resizingPool) return;
+        var w = App.Services.Config.Window;
+        if (_poolDock == w.PoolDock && Math.Abs(_poolW - w.PoolWidth) < 0.5 && Math.Abs(_poolH - w.PoolHeight) < 0.5 && Math.Abs(_poolX - w.PoolX) < 0.5 && Math.Abs(_poolY - w.PoolY) < 0.5) return;
+        (_poolDock, _poolW, _poolH, _poolX, _poolY) = (w.PoolDock, w.PoolWidth, w.PoolHeight, w.PoolX, w.PoolY);
+        ApplyPoolLayout();
     }
 
     private void SetPoolDock(string dock, bool persist) {

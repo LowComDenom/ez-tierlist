@@ -79,8 +79,9 @@ public sealed class LayoutSurface : ContentControl {
     private void OnInvalidated() { if (_vm?.Document?.Id != _lastDocId) { _lastDocId = _vm?.Document?.Id; ResetTransform(); } Render(); }
     private void OnVmZoom() { if (_vm is not null && !_syncingZoom) ApplyZoom(Math.Clamp(_vm.ZoomLevel, 0.5, 2.0), _viewport.ActualWidth / 2, _viewport.ActualHeight / 2, false); }
     private void ResetTransform() {
-        _transform.ScaleX = _transform.ScaleY = 1.0; _transform.TranslateX = _transform.TranslateY = 0;
-        if (_vm is not null && Math.Abs(_vm.ZoomLevel - 1.0) > 0.005) { _syncingZoom = true; try { _vm.SetZoom(1.0); } finally { _syncingZoom = false; } }
+        var dz = _vm?.DefaultZoomLevel ?? 1.0;
+        _transform.ScaleX = _transform.ScaleY = dz; _transform.TranslateX = _transform.TranslateY = 0;
+        if (_vm is not null && Math.Abs(_vm.ZoomLevel - dz) > 0.005) { _syncingZoom = true; try { _vm.SetZoom(dz); } finally { _syncingZoom = false; } }
     }
 
     private void SyncContainerBounds() {

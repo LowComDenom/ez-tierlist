@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using EzTierList.Core.Config;
 using Microsoft.UI;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -146,6 +147,7 @@ public sealed class RemoteImageCache(TierMakerClient client, int maxEntries = 20
 }
 
 public sealed class AppServices {
+    public static string AppVersion { get; } = ResolveVersion();
     public TomlConfigService ConfigService { get; } = new(); public AppConfig Config { get; private set; } = AppConfig.CreateDefault();
     public string DataDirectory { get; private set; } = ""; public string? LastConfigWarning { get; private set; }
     public bool IsConfigFallback { get; private set; } public bool IsFocusMode { get; private set; }
@@ -165,6 +167,12 @@ public sealed class AppServices {
     public Task InitializeAsync() => LoadAndBuildAsync();
     public async Task ReloadConfigAsync() { await LoadAndBuildAsync(); ConfigChanged?.Invoke(this, EventArgs.Empty); ConfigReloaded?.Invoke(this, EventArgs.Empty); }
     public void SaveConfig() { if (IsConfigFallback) return; try { ConfigService.Save(Config); } catch (Exception ex) { Notify("Could not save config.toml", ex.Message, InfoBarSeverity.Warning); } ConfigChanged?.Invoke(this, EventArgs.Empty); }
+    public void ResetConfigToDefaults() {
+        var prevDataDir = Config.General.DataDir;
+        Config = AppConfig.CreateDefault(); Config.General.DataDir = prevDataDir;
+        IsConfigFallback = false; LastConfigWarning = null;
+        SaveConfig(); ConfigReloaded?.Invoke(this, EventArgs.Empty);
+    }
     public async Task SaveConfigAndReloadStorageIfChangedAsync() { IsConfigFallback = false; LastConfigWarning = null; ConfigService.Save(Config); await EnsureStorageAsync(); ConfigChanged?.Invoke(this, EventArgs.Empty); }
     public void Notify(string title, string msg, InfoBarSeverity sev = InfoBarSeverity.Informational) => NotificationRequested?.Invoke(this, (title, msg, sev));
     public async Task RunSafeAsync(Func<Task> action, string title = "Action failed") { try { await action(); } catch (Exception ex) { Notify(title, ex.Message, InfoBarSeverity.Error); } }
@@ -206,5 +214,12 @@ public sealed class AppServices {
         AssetStore = new(DataDirectory); TierListRepository = new(DataDirectory); TemplateRepository = new(DataDirectory); BundleService = new(AssetStore);
         if (AssetVisuals is null) AssetVisuals = new(AssetStore); else AssetVisuals.UpdateAssetStore(AssetStore);
         await AssetStore.InitializeAsync(); await TemplateRepository.EnsureSeedTemplatesAsync();
+    }
+
+    private static string ResolveVersion() {
+        var asm = typeof(AppServices).Assembly;
+        if (asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0].Trim() is { Length: > 0 } raw)
+            return raw is ['v' or 'V', .. var r] ? $"v{r}" : $"v{raw}";
+        return asm.GetName().Version is { } v ? $"v{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "v1.0.0";
     }
 }

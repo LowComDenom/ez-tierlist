@@ -5,7 +5,7 @@ public sealed class FaqPage : Page {
     private sealed record FaqSection(string Title, List<FaqItem> Items);
 
     private const string ShortcutsData = """
-        Ctrl + Z / Ctrl + Y | Undo or redo your recent edits (up to 50 steps).
+        Ctrl + Z / Ctrl + Y | Undo or redo your recent edits (configurable in Settings, 50 steps by default).
         Ctrl + Mouse Wheel | Zoom the tier list canvas in or out smoothly (50%–200%).
         Ctrl + + / Ctrl + − | Zoom in or out from the keyboard.
         Ctrl + 0  (or click %) | Reset both zoom and pan back to the default centered view.
@@ -94,7 +94,7 @@ public sealed class FaqPage : Page {
         The bundle packs your tier lists, templates, custom icons, and every attached image or file—avoiding duplicate copies automatically. Anyone running ez-tierlist can click Import .zip to load the bundle cleanly without overwriting their existing lists.
         ## Settings & Data Storage
         ### Where are my preferences, lists, and attached files stored?
-        Your app settings (theme, default tile size, label visibility, tier label width, delete confirmations, and startup behavior) are saved in a plain-text config.toml file.
+        Your app settings (appearance, editor defaults, default tiers, window and unranked pool layout, TierMaker options, delete confirmations, library sorting, and startup behavior) are all available in Settings and saved in a plain-text config.toml file.
         Your tier lists, templates, and local copies of attached files live in your Data folder. Open Settings to inspect or open either location, reload config.toml after manual edits, or move your Data folder (for example, into a cloud-synced folder).
         ### What does Clean Unused Assets do?
         When you attach a file or image, ez-tierlist stores one deduplicated copy in your Data folder so moving or deleting the original file on your PC won't break your tier list.

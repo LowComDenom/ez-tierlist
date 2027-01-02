@@ -4,8 +4,10 @@ namespace EzTierList.App.ViewModels;
 
 public sealed class UndoRedoStack<T>(int maxDepth = 50) {
     private readonly LinkedList<T> _undo = new(); private readonly Stack<T> _redo = new();
+    private int _maxDepth = Math.Clamp(maxDepth, 10, 200);
     public bool CanUndo => _undo.Count > 0; public bool CanRedo => _redo.Count > 0;
-    public void Push(T snap) { _undo.AddLast(snap); while (_undo.Count > maxDepth) _undo.RemoveFirst(); _redo.Clear(); }
+    public void SetMaxDepth(int depth) { _maxDepth = Math.Clamp(depth, 10, 200); while (_undo.Count > _maxDepth) _undo.RemoveFirst(); }
+    public void Push(T snap) { _undo.AddLast(snap); while (_undo.Count > _maxDepth) _undo.RemoveFirst(); _redo.Clear(); }
     public T? Undo(T cur) { if (_undo.Count == 0) return default; var p = _undo.Last!.Value; _undo.RemoveLast(); _redo.Push(cur); return p; }
     public T? Redo(T cur) { if (_redo.Count == 0) return default; var n = _redo.Pop(); _undo.AddLast(cur); return n; }
     public void Clear() { _undo.Clear(); _redo.Clear(); }
@@ -63,19 +65,20 @@ public sealed class TierListEditorViewModel : IDisposable {
     public bool SupportsTierSelection => SupportsAddTier && Tiers.Count > 0; public int SelectedTierCount => _selectedTierIds.Count; public bool HasSelectedTiers => _selectedTierIds.Count > 0;
     public string SelectedTierSummaryText => $"{_selectedTierIds.Count} tier(s) selected"; public string AddTierButtonLabel => Layout == TierListLayout.RankedList ? "+ Rank" : "+ Tier";
     public string ZoomPercentText => $"{Math.Round(_zoomLevel * 100):0}%"; public double ZoomLevel => _zoomLevel;
+    public double DefaultZoomLevel => Math.Clamp(_services.Config.Editor.DefaultZoomPercent, 50, 200) / 100.0;
     public bool IsTierSelectionMode { get => _isTierSelectionMode; set { if (_isTierSelectionMode == value) return; _isTierSelectionMode = value; if (!value) _selectedTierIds.Clear(); StateChanged?.Invoke(); LayoutSurfaceInvalidated?.Invoke(); } }
 
     public event Action<TierListSummary>? DocumentSaved;
     public event Action? StateChanged, LayoutSurfaceInvalidated, ViewResetRequested, ZoomChanged;
 
-    public TierListEditorViewModel(AppServices services) { _services = services; ApplyAppearance(); _services.ConfigChanged += OnConfigChanged; }
+    public TierListEditorViewModel(AppServices services) { _services = services; _zoomLevel = DefaultZoomLevel; ApplyAppearance(); _services.ConfigChanged += OnConfigChanged; }
     private void OnConfigChanged(object? s, EventArgs e) => ApplyAppearance();
     public void Dispose() { _services.ConfigChanged -= OnConfigChanged; CancelPendingSave(); }
     public void SetTitle(string v) { if (Document is null || Document.Title == v) return; Document.Title = v; if (Document.LayoutOptions.ShowTitle) LayoutSurfaceInvalidated?.Invoke(); ScheduleSave(); }
     public void SetDescription(string v) { if (Document is not null && Document.Description != v) { Document.Description = v; ScheduleSave(); } }
     public void SetCategory(string v) { var t = v.Trim(); if (Document is not null && Document.Category != t) { Document.Category = t; ScheduleSave(); } }
     public void SetZoom(double v) { var z = Math.Round(Math.Clamp(v, 0.5, 2.0), 2); if (Math.Abs(_zoomLevel - z) < 0.001) return; _zoomLevel = z; ZoomChanged?.Invoke(); StateChanged?.Invoke(); }
-    public void ZoomIn() => SetZoom(_zoomLevel + 0.15); public void ZoomOut() => SetZoom(_zoomLevel - 0.15); public void ResetZoom() { SetZoom(1.0); ViewResetRequested?.Invoke(); }
+    public void ZoomIn() => SetZoom(_zoomLevel + 0.15); public void ZoomOut() => SetZoom(_zoomLevel - 0.15); public void ResetZoom() { SetZoom(DefaultZoomLevel); ViewResetRequested?.Invoke(); }
 
     public bool IsTierSelected(Guid id) => _selectedTierIds.Contains(id);
     public void ToggleTierSelection(Guid id) { if (!_selectedTierIds.Add(id)) _selectedTierIds.Remove(id); StateChanged?.Invoke(); LayoutSurfaceInvalidated?.Invoke(); }
@@ -91,12 +94,14 @@ public sealed class TierListEditorViewModel : IDisposable {
 
     public void Clear() {
         CancelPendingSave(); Document = null; IconImage = null; _isTierSelectionMode = false; _selectedTierIds.Clear();
-        _zoomLevel = 1.0; ItemViewModels.Clear(); _history.Clear(); StateChanged?.Invoke(); LayoutSurfaceInvalidated?.Invoke();
+        _zoomLevel = DefaultZoomLevel; ItemViewModels.Clear(); _history.Clear(); StateChanged?.Invoke(); LayoutSurfaceInvalidated?.Invoke();
     }
 
     public void ApplyAppearance(bool notify = true) {
         TierLabelWidth = _services.Config.Appearance.TierLabelWidth; ShowItemLabels = _services.Config.Appearance.ShowItemLabels;
         TileDimension = _services.Config.GetTileSizeEnum() switch { TileSize.Compact => 88, TileSize.Large => 164, _ => 124 };
+        _history.SetMaxDepth(_services.Config.Editor.UndoHistoryDepth);
+        if (_saveTimer is not null) _saveTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_services.Config.Editor.AutosaveDelayMs, 100, 2000));
         if (notify) LayoutSurfaceInvalidated?.Invoke();
     }
 
@@ -203,7 +208,9 @@ public sealed class TierListEditorViewModel : IDisposable {
     private void ScheduleSave() {
         _savePending = true;
         if (DispatcherQueue.GetForCurrentThread() is not { } dq) { _ = FlushScheduledSaveAsync(); return; }
-        if (_saveTimer is null) { _saveTimer = dq.CreateTimer(); _saveTimer.Interval = TimeSpan.FromMilliseconds(250); _saveTimer.IsRepeating = false; _saveTimer.Tick += (_, _) => _ = FlushScheduledSaveAsync(); }
+        var delay = TimeSpan.FromMilliseconds(Math.Clamp(_services.Config.Editor.AutosaveDelayMs, 100, 2000));
+        if (_saveTimer is null) { _saveTimer = dq.CreateTimer(); _saveTimer.Interval = delay; _saveTimer.IsRepeating = false; _saveTimer.Tick += (_, _) => _ = FlushScheduledSaveAsync(); }
+        else _saveTimer.Interval = delay;
         _saveTimer.Stop(); _saveTimer.Start();
     }
 

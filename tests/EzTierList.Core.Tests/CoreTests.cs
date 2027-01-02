@@ -23,21 +23,76 @@ public sealed class CoreTests : IDisposable
         Assert.False(initial.IsFallback);
         Assert.Equal(("system", "medium", 6), (initial.Config.Appearance.Theme, initial.Config.Appearance.TileSize, initial.Config.DefaultTiers.Count));
         var raw = File.ReadAllText(path);
-        foreach (var tok in new[] { "[general]", "[appearance]", "[window]", "data_dir", "[[default_tiers]]" }) Assert.Contains(tok, raw);
+        foreach (var tok in new[] { "[general]", "[appearance]", "[editor]", "[window]", "[tier_maker]", "data_dir", "[[default_tiers]]" }) Assert.Contains(tok, raw);
         Assert.Equal(Path.Combine(_tmp, "data"), svc.ResolveDataDirectory(initial.Config));
 
         var cfg = AppConfig.CreateDefault();
-        cfg.General = new() { DataDir = Path.Combine(_tmp, "custom"), ConfirmDelete = false, OpenLastListOnStartup = false, LastOpenedListId = "12345678-1234-1234-1234-1234567890ab" };
+        cfg.General = new() { DataDir = Path.Combine(_tmp, "custom"), ConfirmDelete = false, OpenLastListOnStartup = false, CheckForUpdatesOnStartup = true, LastOpenedListId = "12345678-1234-1234-1234-1234567890ab", DefaultListSort = "most_items", DefaultTemplateSort = "layout" };
         cfg.Appearance = new() { Theme = "dark", TileSize = "large", ShowItemLabels = false, TierLabelWidth = 128 };
-        cfg.Window = new() { Width = 1440, Height = 900, SidebarExpanded = false };
+        cfg.Editor = new() { DefaultLayout = "bracket", DefaultAspectRatio = "poster", ShowTierLabelsByDefault = false, ShowTitleByDefault = true, DefaultZoomPercent = 125, UndoHistoryDepth = 80, AutosaveDelayMs = 500 };
+        cfg.Window = new() { Width = 1440, Height = 900, SidebarExpanded = false, PoolDock = "float", PoolWidth = 420, PoolHeight = 210, PoolX = 50, PoolY = 60 };
+        cfg.TierMaker = new() { AdblockEnabled = false, DefaultUseMutedPalette = true, SaveTemplateOnListImport = true, IncludeCoverIcon = false, MaxParallelDownloads = 6 };
         cfg.DefaultTiers = [new() { Name = "Top", Color = "#FF0000" }, new() { Name = "Low", Color = "#0000FF" }];
         svc.Save(cfg);
         var loaded = svc.Load().Config;
-        Assert.Equal((cfg.General.DataDir, false, false, cfg.General.LastOpenedListId), (loaded.General.DataDir, loaded.General.ConfirmDelete, loaded.General.OpenLastListOnStartup, loaded.General.LastOpenedListId));
+        Assert.Equal((cfg.General.DataDir, false, false, true, cfg.General.LastOpenedListId, "most_items", "layout"),
+            (loaded.General.DataDir, loaded.General.ConfirmDelete, loaded.General.OpenLastListOnStartup, loaded.General.CheckForUpdatesOnStartup, loaded.General.LastOpenedListId, loaded.General.DefaultListSort, loaded.General.DefaultTemplateSort));
+        Assert.Equal((ListSortOrder.MostItems, TemplateSortOrder.Layout), (loaded.GetDefaultListSortEnum(), loaded.GetDefaultTemplateSortEnum()));
         Assert.Equal(("dark", "large", false, 128), (loaded.Appearance.Theme, loaded.Appearance.TileSize, loaded.Appearance.ShowItemLabels, loaded.Appearance.TierLabelWidth));
-        Assert.Equal((1440, 900, false), (loaded.Window.Width, loaded.Window.Height, loaded.Window.SidebarExpanded));
+        Assert.Equal(("bracket", "poster", false, true, 125, 80, 500),
+            (loaded.Editor.DefaultLayout, loaded.Editor.DefaultAspectRatio, loaded.Editor.ShowTierLabelsByDefault, loaded.Editor.ShowTitleByDefault, loaded.Editor.DefaultZoomPercent, loaded.Editor.UndoHistoryDepth, loaded.Editor.AutosaveDelayMs));
+        Assert.Equal((TierListLayout.Bracket, AspectRatioPreset.Poster), (loaded.GetDefaultLayoutEnum(), loaded.GetDefaultAspectRatioEnum()));
+        Assert.Equal((1440, 900, false, "float", 420, 210, 50, 60),
+            (loaded.Window.Width, loaded.Window.Height, loaded.Window.SidebarExpanded, loaded.Window.PoolDock, loaded.Window.PoolWidth, loaded.Window.PoolHeight, loaded.Window.PoolX, loaded.Window.PoolY));
+        Assert.Equal((false, true, true, false, 6),
+            (loaded.TierMaker.AdblockEnabled, loaded.TierMaker.DefaultUseMutedPalette, loaded.TierMaker.SaveTemplateOnListImport, loaded.TierMaker.IncludeCoverIcon, loaded.TierMaker.MaxParallelDownloads));
         Assert.Equal(("Top", "#FF0000"), (loaded.DefaultTiers[0].Name, loaded.DefaultTiers[0].Color));
         Assert.Equal(cfg.General.DataDir, svc.ResolveDataDirectory(loaded));
+
+        // Clamping and invalid enum fallbacks
+        cfg.General.DefaultListSort = "bogus"; cfg.General.DefaultTemplateSort = "bogus";
+        cfg.Editor = new() { DefaultLayout = "invalid", DefaultAspectRatio = "nope", DefaultZoomPercent = 999, UndoHistoryDepth = 2, AutosaveDelayMs = 5000 };
+        cfg.Window = new() { Width = 100, Height = 50, PoolDock = "middle", PoolWidth = 10, PoolHeight = 9999, PoolX = -50, PoolY = 99999 };
+        cfg.TierMaker = new() { MaxParallelDownloads = 99 };
+        cfg.DefaultTiers = [];
+        cfg.Normalize();
+        Assert.Equal(("recently_updated", "recently_updated"), (cfg.General.DefaultListSort, cfg.General.DefaultTemplateSort));
+        Assert.Equal(("classic", "auto", 200, 10, 2000), (cfg.Editor.DefaultLayout, cfg.Editor.DefaultAspectRatio, cfg.Editor.DefaultZoomPercent, cfg.Editor.UndoHistoryDepth, cfg.Editor.AutosaveDelayMs));
+        Assert.Equal((400, 300, "bottom", 240, 1600, -1, 4320), (cfg.Window.Width, cfg.Window.Height, cfg.Window.PoolDock, cfg.Window.PoolWidth, cfg.Window.PoolHeight, cfg.Window.PoolX, cfg.Window.PoolY));
+        Assert.Equal(16, cfg.TierMaker.MaxParallelDownloads);
+        Assert.Equal(6, cfg.DefaultTiers.Count);
+
+        // Legacy TOML compatibility (missing [editor], [tier_maker], and new [general] keys)
+        const string legacy = """
+            [general]
+            data_dir = ""
+            confirm_delete = false
+            open_last_list_on_startup = true
+
+            [appearance]
+            theme = "light"
+            tile_size = "compact"
+            show_item_labels = true
+            tier_label_width = 100
+
+            [window]
+            width = 1100
+            height = 700
+            sidebar_expanded = true
+
+            [[default_tiers]]
+            name = "Gold"
+            color = "#FFD700"
+            """;
+        File.WriteAllText(path, legacy);
+        var leg = svc.Load();
+        Assert.False(leg.IsFallback);
+        Assert.Equal((false, "recently_updated", "recently_updated"), (leg.Config.General.CheckForUpdatesOnStartup, leg.Config.General.DefaultListSort, leg.Config.General.DefaultTemplateSort));
+        Assert.Equal(("classic", "auto", true, false, 100, 50, 250),
+            (leg.Config.Editor.DefaultLayout, leg.Config.Editor.DefaultAspectRatio, leg.Config.Editor.ShowTierLabelsByDefault, leg.Config.Editor.ShowTitleByDefault, leg.Config.Editor.DefaultZoomPercent, leg.Config.Editor.UndoHistoryDepth, leg.Config.Editor.AutosaveDelayMs));
+        Assert.Equal((true, false, false, true, 10),
+            (leg.Config.TierMaker.AdblockEnabled, leg.Config.TierMaker.DefaultUseMutedPalette, leg.Config.TierMaker.SaveTemplateOnListImport, leg.Config.TierMaker.IncludeCoverIcon, leg.Config.TierMaker.MaxParallelDownloads));
+        Assert.Equal(("Gold", "#FFD700"), (leg.Config.DefaultTiers[0].Name, leg.Config.DefaultTiers[0].Color));
 
         cfg.Window = new() { Width = 640, Height = 480, SidebarExpanded = true };
         svc.Save(cfg);

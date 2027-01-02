@@ -28,5 +28,17 @@ public partial class App : Application {
         if (Services.IsConfigFallback && !string.IsNullOrWhiteSpace(Services.LastConfigWarning))
             Services.Notify("config.toml needs attention", Services.LastConfigWarning, InfoBarSeverity.Warning);
         await MainWindow.InitializeAsync();
+        if (Services.Config.General.CheckForUpdatesOnStartup) _ = CheckForUpdatesOnStartupAsync();
+    }
+
+    private static async Task CheckForUpdatesOnStartupAsync() {
+        try {
+            var rel = await Services.ReleaseUpdater.GetLatestReleaseAsync();
+            if (GitHubReleaseUpdater.IsNewerVersion(AppServices.AppVersion, rel.VersionText)) {
+                Services.AvailableUpdate = rel;
+                Services.Notify("Update available", $"EzTierList {rel.VersionText} is available. Open Settings to update.", InfoBarSeverity.Informational);
+            }
+        }
+        catch { }
     }
 }

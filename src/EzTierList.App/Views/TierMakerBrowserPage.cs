@@ -16,7 +16,8 @@ public sealed class TierMakerBrowserPage : Page, IDisposable {
     private readonly Grid _initOverlay, _errOverlay;
 
     private CoreWebView2? _core;
-    private bool _initStarted, _disposed, _isExtracting, _isRedirecting, _addressFocused, _adBlockOn = true;
+    private string? _cosmeticScriptId;
+    private bool _initStarted, _disposed, _isExtracting, _isRedirecting, _addressFocused, _adBlockOn;
     private int _blockedCount;
     private string _currentUrl = HomeUrl;
     private string? _pendingExtractId;
@@ -26,6 +27,7 @@ public sealed class TierMakerBrowserPage : Page, IDisposable {
 
     public TierMakerBrowserPage() {
         Background = ColorHelperEx.ToBrush("#00000000");
+        _adBlockOn = _svc.Config.TierMaker.AdblockEnabled;
         _backBtn = Ui.IconBtn("\uE72B", () => { if (_core is not null && _webView.CanGoBack) _webView.GoBack(); }, "Back");
         _fwdBtn = Ui.IconBtn("\uE72A", () => { if (_core is not null && _webView.CanGoForward) _webView.GoForward(); }, "Forward");
         _reloadBtn = Ui.IconBtn("\uE72C", () => { if (_core is not null) _webView.Reload(); }, "Reload");
@@ -77,7 +79,7 @@ public sealed class TierMakerBrowserPage : Page, IDisposable {
             _core.Settings.IsStatusBarEnabled = false;
             ApplyTheme();
             _core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-            await _core.AddScriptToExecuteOnDocumentCreatedAsync(TierMakerAdBlocker.BuildCosmeticInitScript(_adBlockOn));
+            _cosmeticScriptId = await _core.AddScriptToExecuteOnDocumentCreatedAsync(TierMakerAdBlocker.BuildCosmeticInitScript(_adBlockOn));
 
             _svc.ConfigChanged += OnConfigChanged;
             _core.WebResourceRequested += OnWebResourceRequested;
@@ -97,7 +99,11 @@ public sealed class TierMakerBrowserPage : Page, IDisposable {
         }
     }
 
-    private void OnConfigChanged(object? s, EventArgs e) => DispatcherQueue.TryEnqueue(ApplyTheme);
+    private void OnConfigChanged(object? s, EventArgs e) => DispatcherQueue.TryEnqueue(() => {
+        ApplyTheme();
+        var want = _svc.Config.TierMaker.AdblockEnabled;
+        if (_adBlockOn != want) _ = ApplyAdBlockStateAsync(want, persist: false);
+    });
     private void ApplyTheme() {
         if (_core?.Profile is { } p) p.PreferredColorScheme = _svc.GetRequestedTheme() switch { ElementTheme.Dark => CoreWebView2PreferredColorScheme.Dark, ElementTheme.Light => CoreWebView2PreferredColorScheme.Light, _ => CoreWebView2PreferredColorScheme.Auto };
     }
@@ -110,9 +116,17 @@ public sealed class TierMakerBrowserPage : Page, IDisposable {
         _adCountTxt.Visibility = Ui.Vis(_blockedCount > 0);
     }
 
-    private void ToggleAdBlock() {
-        _adBlockOn = !_adBlockOn; _blockedCount = 0; SyncChrome();
-        if (_core is not null) { _ = _core.ExecuteScriptAsync($"window.__ezSetAdBlock?.({(_adBlockOn ? "true" : "false")})"); _webView.Reload(); }
+    private void ToggleAdBlock() => _ = ApplyAdBlockStateAsync(!_adBlockOn, persist: true);
+
+    private async Task ApplyAdBlockStateAsync(bool on, bool persist) {
+        _adBlockOn = on; _blockedCount = 0; SyncChrome();
+        if (persist) { _svc.Config.TierMaker.AdblockEnabled = on; _svc.SaveConfig(); }
+        if (_core is not null && !_disposed) {
+            if (_cosmeticScriptId is not null) { try { _core.RemoveScriptToExecuteOnDocumentCreated(_cosmeticScriptId); } catch { } _cosmeticScriptId = null; }
+            try { _cosmeticScriptId = await _core.AddScriptToExecuteOnDocumentCreatedAsync(TierMakerAdBlocker.BuildCosmeticInitScript(on)); } catch { }
+            try { await _core.ExecuteScriptAsync($"window.__ezSetAdBlock?.({(on ? "true" : "false")})"); } catch { }
+            _webView.Reload();
+        }
     }
 
     private void OnNavStarting(CoreWebView2 s, CoreWebView2NavigationStartingEventArgs e) {

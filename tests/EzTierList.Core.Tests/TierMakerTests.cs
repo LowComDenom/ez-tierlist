@@ -141,7 +141,7 @@ public sealed class TierMakerTests : IDisposable {
             [oneUrl, "https://tiermaker.com/images/t/dup.png", "https://tiermaker.com/images/t/html.png", "https://tiermaker.com/images/t/missing.png", "https://tiermaker.com/images/t/two.png"]);
 
         var store = new AssetStore(Path.Combine(_tmp, "data")); await store.InitializeAsync();
-        var res = await TierMakerImporter.ImportTemplateAsync(client, store, details, new(UseMutedPalette: true));
+        var res = await TierMakerImporter.ImportTemplateAsync(client, store, details, new(UseMutedPalette: true, MaxParallelDownloads: 0));
         Assert.Equal(1, hits[oneUrl]); // Cached preview bytes reused without re-downloading.
         Assert.Equal((3, 2, 2), (res.ImportedImageCount, res.FailedImageCount, res.Warnings.Count));
         Assert.All(res.Template.StarterItems, i => Assert.Equal("", i.Label));

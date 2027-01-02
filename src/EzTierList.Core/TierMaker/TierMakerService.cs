@@ -47,8 +47,6 @@ public sealed class TierMakerClient(HttpClient httpClient) {
 }
 
 public static class TierMakerImporter {
-    private const int MaxParallelDownloads = 10;
-
     public static async Task<TierMakerImportResult> ImportTemplateAsync(
         TierMakerClient client, AssetStore assetStore, TierMakerTemplateDetails details,
         TierMakerImportOptions? options = null, IProgress<TierMakerImportProgress>? progress = null, CancellationToken ct = default) {
@@ -67,7 +65,7 @@ public static class TierMakerImporter {
             }
             if (total > 0) {
                 progress?.Report(new(0, total, 0, $"Downloading images (0 / {total})..."));
-                await Parallel.ForEachAsync(Enumerable.Range(0, total), new ParallelOptions { MaxDegreeOfParallelism = MaxParallelDownloads, CancellationToken = ct }, async (i, token) => {
+                await Parallel.ForEachAsync(Enumerable.Range(0, total), new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(options.MaxParallelDownloads, 1, 16), CancellationToken = ct }, async (i, token) => {
                     var url = details.ImageUrls[i];
                     if (await client.DownloadImageAsync(url, details.TemplateUrl, ct: token) is { } img) {
                         using var ms = new MemoryStream(img.Bytes, false);

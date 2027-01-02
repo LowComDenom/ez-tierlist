@@ -47,7 +47,8 @@ public static class TierMakerImportDialog {
                     tierStrip.Children.Add(chip);
                 }
             }
-            RebuildTiers(false);
+            var defMuted = svc.Config.TierMaker.DefaultUseMutedPalette;
+            RebuildTiers(defMuted);
 
             var thumbPanel = new EzWrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
             var showCount = Math.Min(PreviewLimit, d.ImageUrls.Count);
@@ -62,13 +63,16 @@ public static class TierMakerImportDialog {
             var titleBox = Ui.Box("Name", d.Title, "Template name");
             var catBox = Ui.Box("Category (optional)", d.CategoryName, "e.g. Video Games, Anime");
             var descBox = Ui.Box("Description (optional)", d.Description, "Optional description", height: 58);
-            var layoutCombo = UiHelpers.BuildLayoutCombo("Layout", 0);
+            var defLayout = svc.Config.GetDefaultLayoutEnum();
+            var layoutCombo = UiHelpers.BuildLayoutCombo("Layout", (int)defLayout);
+            tierSection.Visibility = Ui.Vis(LayoutMetadata.UsesTierRows(defLayout));
             layoutCombo.SelectionChanged += (_, _) => tierSection.Visibility = Ui.Vis(LayoutMetadata.UsesTierRows(LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)]));
             var selectedAspect = d.SuggestedAspectRatio;
             var aspectCombo = Ui.Combo("Item thumbnail aspect ratio", LayoutMetadata.AspectRatios, d.SuggestedAspectRatio, LayoutMetadata.GetAspectRatioLabel, p => selectedAspect = p);
-            var mutedChk = new CheckBox { Content = "Use EzTierList muted tier colors" };
+            var mutedChk = new CheckBox { Content = "Use EzTierList muted tier colors", IsChecked = defMuted };
             mutedChk.Checked += (_, _) => RebuildTiers(true); mutedChk.Unchecked += (_, _) => RebuildTiers(false);
-            var alsoSaveChk = new CheckBox { Content = "Also save to My Templates when starting a list", IsChecked = false };
+            var alsoSaveChk = new CheckBox { Content = "Also save to My Templates when starting a list", IsChecked = svc.Config.TierMaker.SaveTemplateOnListImport };
+            var includeCoverChk = new CheckBox { Content = "Use cover image as list icon", IsChecked = svc.Config.TierMaker.IncludeCoverIcon };
 
             var progressBar = new ProgressBar { Minimum = 0, Maximum = Math.Max(1, d.ImageUrls.Count) };
             var statusTxt = Ui.Text("", 12, opacity: 0.78);
@@ -77,12 +81,12 @@ public static class TierMakerImportDialog {
             var largeWarning = new InfoBar { Title = "Large template", Message = $"This template has {d.ImageUrls.Count:N0} images. Downloading may take a moment and can be cancelled at any time.", Severity = InfoBarSeverity.Informational, IsOpen = d.ImageUrls.Count >= 200, IsClosable = false };
 
             void SetEnabled(bool on) {
-                titleBox.IsEnabled = catBox.IsEnabled = descBox.IsEnabled = layoutCombo.IsEnabled = aspectCombo.IsEnabled = mutedChk.IsEnabled = alsoSaveChk.IsEnabled = on;
+                titleBox.IsEnabled = catBox.IsEnabled = descBox.IsEnabled = layoutCombo.IsEnabled = aspectCombo.IsEnabled = mutedChk.IsEnabled = alsoSaveChk.IsEnabled = includeCoverChk.IsEnabled = on;
                 dlg.IsPrimaryButtonEnabled = dlg.IsSecondaryButtonEnabled = on;
             }
 
             var form = Ui.Stack(12, header, tierSection, Ui.Stack(6, Ui.Text($"Starter images preview ({showCount} of {d.ImageUrls.Count:N0})", 12, bold: true), thumbPanel),
-                largeWarning, titleBox, Ui.Grid("*,*", colGap: 10, items: [(catBox, 0, 0), (layoutCombo, 0, 1)]), descBox, aspectCombo, Ui.Stack(2, mutedChk, alsoSaveChk), progressPanel, errorBar);
+                largeWarning, titleBox, Ui.Grid("*,*", colGap: 10, items: [(catBox, 0, 0), (layoutCombo, 0, 1)]), descBox, aspectCombo, Ui.Stack(2, mutedChk, alsoSaveChk, includeCoverChk), progressPanel, errorBar);
             form.Padding = new(0, 0, 8, 0); form.MinWidth = 480;
             dlg.Content = new ScrollViewer { MaxHeight = 560, Content = form };
 
@@ -92,7 +96,7 @@ public static class TierMakerImportDialog {
                     isImporting = true; importCts?.Dispose(); importCts = new();
                     errorBar.IsOpen = false; SetEnabled(false); progressPanel.Visibility = Visibility.Visible; progressBar.Value = 0; statusTxt.Text = "Starting import...";
                     var layout = LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)];
-                    var opts = new TierMakerImportOptions(titleBox.Text, descBox.Text, catBox.Text, layout, selectedAspect, mutedChk.IsChecked == true, true);
+                    var opts = new TierMakerImportOptions(titleBox.Text, descBox.Text, catBox.Text, layout, selectedAspect, mutedChk.IsChecked == true, includeCoverChk.IsChecked == true, svc.Config.TierMaker.MaxParallelDownloads);
                     var prog = new Progress<TierMakerImportProgress>(pr => {
                         progressBar.Maximum = Math.Max(1, pr.Total); progressBar.Value = pr.Completed;
                         statusTxt.Text = pr.Failed > 0 ? $"{pr.StatusMessage} ({pr.Failed} failed)" : pr.StatusMessage;

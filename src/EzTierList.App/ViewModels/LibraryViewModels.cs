@@ -60,7 +60,11 @@ public sealed class ListsWorkspaceViewModel {
     public async Task CreateBlankListAsync(string title, string? desc, TierListLayout layout, string? category = null) {
         var tiers = layout == TierListLayout.Classic ? _services.Config.DefaultTiers.Select(d => new TierRow { Name = d.Name, ColorHex = d.Color }).ToList()
             : layout is TierListLayout.Bracket or TierListLayout.Spectrum or TierListLayout.QuadrantChart ? [] : TierListDocument.CreateDefaultTiersForLayout(layout);
-        var doc = new TierListDocument { Title = string.IsNullOrWhiteSpace(title) ? "Untitled Tier List" : title.Trim(), Description = desc?.Trim() ?? "", Category = category?.Trim() ?? "", Layout = layout, Tiers = tiers };
+        var doc = new TierListDocument {
+            Title = string.IsNullOrWhiteSpace(title) ? "Untitled Tier List" : title.Trim(), Description = desc?.Trim() ?? "", Category = category?.Trim() ?? "",
+            Layout = layout, Tiers = tiers,
+            LayoutOptions = new() { ItemAspectRatio = _services.Config.GetDefaultAspectRatioEnum(), ShowTierLabels = _services.Config.Editor.ShowTierLabelsByDefault, ShowTitle = _services.Config.Editor.ShowTitleByDefault }
+        };
         if (layout == TierListLayout.AlignmentChart) doc.EnsureAlignmentDimensions();
         await _services.TierListRepository.SaveAsync(doc); IsGridView = false; await LoadLibraryAsync(doc.Id);
     }

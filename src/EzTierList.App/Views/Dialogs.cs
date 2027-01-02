@@ -3,14 +3,19 @@ namespace EzTierList.App.Views;
 public static class Dialogs {
     private static bool _dialogOpen;
 
-    public static async Task<bool> ShowDialogAsync(XamlRoot root, string title, object content, string primaryText, bool defaultPrimary = true) {
-        if (_dialogOpen) return false; _dialogOpen = true;
-        try {
-            var dlg = new ContentDialog { Title = title, Content = content, PrimaryButtonText = primaryText, CloseButtonText = "Cancel", DefaultButton = defaultPrimary ? ContentDialogButton.Primary : ContentDialogButton.Close, XamlRoot = root };
-            App.Services.ApplyTheme(dlg); return await dlg.ShowAsync() == ContentDialogResult.Primary;
-        }
+    public static async Task<T?> RunExclusiveAsync<T>(Func<Task<T?>> show) {
+        if (_dialogOpen) return default;
+        _dialogOpen = true;
+        try { return await show(); }
         finally { _dialogOpen = false; }
     }
+
+    public static async Task<bool> ShowDialogAsync(XamlRoot root, string title, object content, string primaryText, bool defaultPrimary = true) =>
+        await RunExclusiveAsync(async () => {
+            var dlg = new ContentDialog { Title = title, Content = content, PrimaryButtonText = primaryText, CloseButtonText = "Cancel", DefaultButton = defaultPrimary ? ContentDialogButton.Primary : ContentDialogButton.Close, XamlRoot = root };
+            App.Services.ApplyTheme(dlg);
+            return await dlg.ShowAsync() == ContentDialogResult.Primary;
+        });
     public static Task<bool> ShowConfirmAsync(XamlRoot root, string title, string message, string primaryText, bool defaultPrimary = true) => ShowDialogAsync(root, title, message, primaryText, defaultPrimary);
 
     public static async Task<(string Title, string? Description, string? Category, TierTemplate? Template, TierListLayout BlankLayout)?> ShowNewListAsync(

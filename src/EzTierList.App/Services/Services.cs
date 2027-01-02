@@ -106,6 +106,50 @@ public sealed class AssetVisualService(AssetStore store) {
     }
 }
 
+public sealed class RemoteImageCache(TierMakerClient client, int maxEntries = 200) {
+    private readonly Dictionary<string, ImageSource> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _order = new();
+    private readonly Dictionary<string, Task<ImageSource?>> _inflight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _netGate = new(6, 6);
+
+    public async Task<ImageSource?> GetThumbnailAsync(string? url, int decodeWidth = 360, string? referer = null, CancellationToken ct = default) {
+        if (string.IsNullOrWhiteSpace(url) || ct.IsCancellationRequested) return null;
+        var key = $"{decodeWidth}|{url}";
+        if (_cache.TryGetValue(key, out var cached)) return cached;
+
+        if (!_inflight.TryGetValue(key, out var task)) {
+            task = LoadAsync(key, url, decodeWidth, referer);
+            _inflight[key] = task;
+        }
+        try { return await task.WaitAsync(ct); }
+        catch (OperationCanceledException) { return null; }
+    }
+
+    private async Task<ImageSource?> LoadAsync(string key, string url, int decodeWidth, string? referer) {
+        try {
+            (byte[] Bytes, string FileName)? dl;
+            await _netGate.WaitAsync();
+            try { dl = await client.DownloadImageAsync(url, referer); }
+            finally { _netGate.Release(); }
+            if (dl is not { } img) return null;
+
+            // Keep BitmapImage creation and SetSourceAsync on the UI thread (do not use ConfigureAwait(false)).
+            var bmp = new BitmapImage { DecodePixelWidth = decodeWidth };
+            using var ms = new MemoryStream(img.Bytes);
+            using var ras = ms.AsRandomAccessStream();
+            await bmp.SetSourceAsync(ras);
+
+            if (!_cache.ContainsKey(key)) {
+                while (_cache.Count >= maxEntries && _order.Count > 0) _cache.Remove(_order.Dequeue());
+                _order.Enqueue(key);
+            }
+            return _cache[key] = bmp;
+        }
+        catch { return null; }
+        finally { _inflight.Remove(key); }
+    }
+}
+
 public sealed class AppServices {
     public TomlConfigService ConfigService { get; } = new(); public AppConfig Config { get; private set; } = AppConfig.CreateDefault();
     public string DataDirectory { get; private set; } = ""; public string? LastConfigWarning { get; private set; }
@@ -115,6 +159,8 @@ public sealed class AppServices {
     public FilePickerService FilePicker { get; } = new(); public ShellLauncherService ShellLauncher { get; } = new();
     public StartMenuShortcutService StartMenuShortcut { get; } = new(); public GitHubReleaseUpdater ReleaseUpdater { get; } = new();
     public GitHubReleaseInfo? AvailableUpdate { get; set; } public AssetVisualService AssetVisuals { get; private set; } = null!;
+    public TierMakerClient TierMaker { get; } = new(); public RemoteImageCache RemoteImages { get; }
+    public AppServices() { RemoteImages = new(TierMaker); }
 
     public event EventHandler? ConfigChanged, ConfigReloaded;
     public event EventHandler<(string Title, string Message, InfoBarSeverity Severity)>? NotificationRequested;

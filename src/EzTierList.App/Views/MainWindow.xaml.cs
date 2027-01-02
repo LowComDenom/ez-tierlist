@@ -44,6 +44,7 @@ public sealed partial class MainWindow : Window {
 
     public Task InitializeAsync() { NavView.SelectedItem = NavView.MenuItems[0]; ContentHost.Content = new ListsWorkspacePage(); _init = false; return Task.CompletedTask; }
     public void OpenListInWorkspace(Guid id) { _init = true; NavView.SelectedItem = NavView.MenuItems[0]; _init = false; if (ContentHost.Content is ListsWorkspacePage p) _ = p.OpenListAsync(id); else ContentHost.Content = new ListsWorkspacePage(id); }
+    public void OpenTierMakerBrowser() { _init = true; NavView.SelectedItem = NavView.MenuItems[2]; _init = false; ContentHost.Content = new TierMakerBrowserPage(); }
     public async Task OpenTemplateAsNewListAsync(TierTemplate t, string title, string? desc = null, string? cat = null) {
         var doc = t.CreateTierList(title); if (!string.IsNullOrWhiteSpace(desc)) doc.Description = desc.Trim(); if (!string.IsNullOrWhiteSpace(cat)) doc.Category = cat.Trim();
         await _services.TierListRepository.SaveAsync(doc); OpenListInWorkspace(doc.Id);
@@ -78,7 +79,7 @@ public sealed partial class MainWindow : Window {
     private void OnNav(NavigationView s, NavigationViewSelectionChangedEventArgs a) {
         if (_init) return; if (_services.IsFocusMode) _services.SetFocusMode(false);
         ContentHost.Content = a.IsSettingsSelected ? new SettingsPage()
-            : ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string) switch { "templates" => new TemplatesPage(), "faq" => new FaqPage(), _ => new ListsWorkspacePage() };
+            : ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string) switch { "templates" => new TemplatesPage(), "tiermaker" => new TierMakerBrowserPage(), "faq" => new FaqPage(), _ => new ListsWorkspacePage() };
     }
 
     private void OnPane(NavigationView s, object a) {

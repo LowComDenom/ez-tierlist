@@ -13,7 +13,7 @@ ez-tierlist/
 │       ├── release.yml                      # GitHub Actions CI/CD: test, single-file publish, verify, release
 │       └── sync-wiki.yml                    # GitHub Actions: mirrors wiki/ to the GitHub Wiki repo on push to main
 ├── .gitignore                               # Standard Visual Studio / .NET ignore rules
-├── README.md                                # User-facing overview, config snippet, quick start, build commands
+├── README.md                                # Concise user-facing overview, quick start, build commands
 ├── ez-tierlist.sln                          # Visual Studio solution (src/ and tests/ folders)
 ├── example-tierlist-export.zip              # Showcase batch bundle exercising all 8 layouts & features
 ├── screenshots/
@@ -22,50 +22,58 @@ ez-tierlist/
 ├── src/
 │   ├── EzTierList.Core/                     # Pure .NET 10 class library (platform-agnostic domain + storage)
 │   │   ├── EzTierList.Core.csproj
+│   │   ├── GlobalUsings.cs
 │   │   ├── Config/
-│   │   │   └── TomlConfig.cs                # AppConfig models + TomlConfigService (Tomlyn)
+│   │   │   └── TomlConfig.cs                # AppConfig (6 sections + enum helpers) & TomlConfigService (Tomlyn)
 │   │   ├── Models/
 │   │   │   ├── Models.cs                    # Enums, AssetClassifier, TierItem, TierRow, LayoutOptions, LayoutMetadata, LibraryQuery
 │   │   │   ├── TierListDocument.cs          # Root tier list aggregate, mutations, layout switching, integrity repair
 │   │   │   └── TierTemplate.cs              # Reusable template model & conversion to/from TierListDocument
-│   │   └── Storage/
-│   │       ├── AssetStore.cs                # JsonDefaults atomic writer + SHA-256 deduplicated asset store
-│   │       ├── BundleArchiveService.cs      # Portable .zip export/import (tierList, template, batch) + Zip-Slip guard
-│   │       ├── GitHubReleaseUpdater.cs      # GitHub Releases API check, SHA-256 check, staged .cmd self-updater
-│   │       ├── Repositories.cs              # TierListRepository & TemplateRepository (with 11 built-in seeds)
-│   │       ├── StartMenuShortcutService.cs  # Windows COM IShellLinkW Start Menu .lnk management
-│   │       └── WebImageHelper.cs            # Browser drag/drop HTML/srcset/data-URI parser & image downloader
+│   │   ├── Storage/
+│   │   │   ├── AssetStore.cs                # SHA-256 deduplicated asset store, batched flushes, detailed orphan cleanup
+│   │   │   ├── BundleArchiveService.cs      # Portable .zip export/import (tierList, template, batch) + Zip-Slip guard
+│   │   │   ├── GitHubReleaseUpdater.cs      # GitHub Releases API check, SHA-256 check, staged .cmd self-updater
+│   │   │   ├── Repositories.cs              # TierListRepository (cached summaries) & TemplateRepository (11 seeds)
+│   │   │   ├── StartMenuShortcutService.cs  # Windows COM IShellLinkW Start Menu .lnk management
+│   │   │   ├── StorageHelpers.cs            # JsonDefaults, FileOps (atomic writes/path guards), HttpOps (HTTP/2 client)
+│   │   │   └── WebImageHelper.cs            # Browser drag/drop HTML/srcset/data-URI parser & image downloader
+│   │   └── TierMaker/
+│   │       ├── TierMakerCore.cs             # TierMakerParser, TierMakerAdBlocker, TierMakerPalettes, records
+│   │       └── TierMakerService.cs          # TierMakerClient (HTTP/2 + byte cache) & TierMakerImporter (parallel import)
 │   └── EzTierList.App/                      # Unpackaged WinUI 3 desktop application (.NET 10 Windows)
 │       ├── EzTierList.App.csproj            # Single-file self-contained WinUI 3 project + custom .xbf target
+│       ├── GlobalUsings.cs
 │       ├── app.manifest                     # Win10/11 compatibility & PerMonitorV2 DPI awareness
-│       ├── App.xaml / App.xaml.cs           # Resource dictionaries, global crash logging, startup lifecycle
+│       ├── App.xaml / App.xaml.cs           # Resource dictionaries, global crash logging, startup lifecycle & update check
 │       ├── Assets/
 │       │   ├── AppIcon.ico                  # Win32 executable & AppWindow icon
 │       │   └── AppIcon.png                  # Titlebar & About card icon
-│       ├── Converters/
-│       │   └── ValueConverters.cs           # Visibility & hex-color IValueConverter implementations
 │       ├── Services/
-│       │   └── Services.cs                  # AppServices, ColorHelperEx, ShellLauncherService, FilePickerService, AssetVisualService
+│       │   └── Services.cs                  # AppServices, ColorHelperEx, ShellLauncherService, FilePickerService,
+│       │                                    # BitmapDecodeHelper, AssetVisualService, RemoteImageCache
 │       ├── Styles/
-│       │   └── MinimalStyles.xaml           # ThemeResource card, tile, pill, badge, inline TextBox styles
+│       │   └── MinimalStyles.xaml           # ThemeResource card, tile, pill, badge, pool & inline TextBox styles
 │       ├── ViewModels/
-│       │   ├── EditorViewModel.cs           # UndoRedoStack<T>, TierItemViewModel, TierRowViewModel, TierListEditorViewModel
-│       │   └── LibraryViewModels.cs         # LibraryCardViewModel, ListsWorkspaceViewModel, TemplatesViewModel, SettingsViewModel
+│       │   ├── EditorViewModel.cs           # UndoRedoStack<T>, TierItemViewModel, TierListEditorViewModel
+│       │   └── LibraryViewModels.cs         # LibraryCardData, ListsWorkspaceViewModel, BundleImportHelper
 │       └── Views/
-│           ├── MainWindow.xaml(.cs)         # Mica shell, custom titlebar, NavigationView, InfoBar, window persistence
-│           ├── ListsWorkspacePage.xaml(.cs) # All Lists card grid + active TierListEditorControl host
-│           ├── TemplatesPage.xaml(.cs)      # Templates card grid, search/filter/sort, batch selection
-│           ├── SettingsPage.xaml(.cs)       # Appearance, behavior, config/data paths, Start Menu, updater
-│           ├── FaqPage.xaml(.cs)            # Searchable F.A.Q. accordions and Controls & Shortcuts reference
-│           ├── TierListEditorControl.xaml(.cs) # Header, toolbar, zoom/focus/tier-select bars, unranked tray
-│           ├── LayoutSurface.cs             # Zoom/pan canvas, all 8 layout renderers, pointer drag, PNG export
-│           ├── LibraryCardBuilder.cs        # Shared programmatic card factory for Lists and Templates grids
-│           ├── Dialogs.cs                   # ContentDialog builders (New List, Save Template, Add/Edit Item, Template Editor)
-│           └── UiHelpers.cs                 # EzWrapPanel, drag/drop, browser image drop, item swap, resize grip, tiles
+│           ├── MainWindow.xaml(.cs)         # Mica shell, custom titlebar, NavigationView, InfoBar, window sizing
+│           ├── ListsWorkspacePage.cs        # All Lists card grid + active TierListEditorControl host
+│           ├── TemplatesPage.cs             # Templates card grid, search/filter/sort, batch & delete-with-assets
+│           ├── TierMakerBrowserPage.cs      # Embedded WebView2 browser, allowlist ad blocker, DOM/API extraction
+│           ├── TierMakerImportDialog.cs     # Template preview, palette/layout options, parallel import progress dialog
+│           ├── SettingsPage.cs              # Full-parity Settings UI across 8 cards (incl. inline Default Tiers editor)
+│           ├── FaqPage.cs                   # Searchable F.A.Q. accordions and Controls & Shortcuts reference
+│           ├── TierListEditorControl.cs     # Header, toolbar, zoom/focus/tier-select bars, movable/resizable pool
+│           ├── LayoutSurface.cs             # Zoom/pan canvas, all 8 layout renderers, titles/headers, PNG export
+│           ├── LibraryBrowserControl.cs     # Generic reusable card browser (search, category, sort, batch actions)
+│           ├── Dialogs.cs                   # ContentDialog builders (New List, Save Template, Item/Template/Color)
+│           └── UiHelpers.cs                 # EzWrapPanel, Debouncer, Ui.* fluent builders, drag/drop, resize grip, tiles
 └── tests/
     └── EzTierList.Core.Tests/               # xUnit unit test project targeting net10.0
         ├── EzTierList.Core.Tests.csproj
-        ├── CoreTests.cs                     # 18 xUnit test methods (23 cases) covering Core
+        ├── CoreTests.cs                     # 22 xUnit test methods (27 cases) covering Core models/storage/config
+        ├── TierMakerTests.cs                # 9 xUnit test methods (46 cases) covering parser, ad blocker & importer
         └── ExampleBundleGenerator.cs        # Utility invoked via REGEN_EXAMPLE_BUNDLE=1 to update example-tierlist-export.zip
 ```
 
@@ -90,21 +98,21 @@ Notice how platform configurations are mapped in the solution file:
 ## Architectural Design
 
 ### 1. Strict Core / UI Separation
-All domain logic, layout conversion math, file persistence, TOML config management, SHA-256 asset storage, `.zip` archiving, browser image downloading, Start Menu COM interop, and GitHub release updating live in **`EzTierList.Core`**.
+All domain logic, layout conversion math, file persistence, TOML config management, SHA-256 asset storage, `.zip` archiving, browser image downloading, TierMaker parsing/ad-blocking/importing, Start Menu COM interop, and GitHub release updating live in **`EzTierList.Core`**.
 
-Because `EzTierList.Core` targets plain `net10.0` with **zero WinUI / WinRT references**, the entire business logic layer can be unit-tested quickly via standard `dotnet test` without spinning up a WinUI dispatcher or MSIX package.
+Because `EzTierList.Core` targets plain `net10.0` with **zero WinUI / WinRT references**, the entire business logic layer can be unit-tested quickly via standard `dotnet test` (73 test cases) without spinning up a WinUI dispatcher or MSIX package.
 
 ### 2. Service Hub (`AppServices`)
 `EzTierList.App` uses a lightweight, static root service container (`App.Services`, an instance of `AppServices`) instead of a heavy DI container. It owns:
-- `TomlConfigService` and the active `AppConfig`
+- `TomlConfigService`, the active `AppConfig`, `AppVersion`, and `ResetConfigToDefaults()`
 - Storage singletons (`AssetStore`, `TierListRepository`, `TemplateRepository`, `BundleArchiveService`) that hot-swap cleanly whenever `data_dir` changes
+- `GetReferencedAssetBreakdownAsync()` returning `(ListRefs, TemplateRefs, AllRefs)` for asset diagnostics and orphan cleanup
+- TierMaker helpers (`TierMakerClient` and `RemoteImageCache`)
 - UI integration helpers (`FilePickerService`, `ShellLauncherService`, `StartMenuShortcutService`, `GitHubReleaseUpdater`, `AssetVisualService`)
 - Application-wide events (`ConfigChanged`, `ConfigReloaded`, `NotificationRequested`, `FocusModeChanged`)
 
-### 3. Hybrid XAML + Imperative WinUI Rendering
-The app intentionally splits its UI between declarative XAML and imperative C# UI builders:
-- **Declarative XAML (`{x:Bind}`)** is used for page shells, navigation chrome, toolbars, settings forms, and search/selection bars where controls are static and strongly typed.
-- **Imperative C# builders** (`LayoutSurface`, `LibraryCardBuilder`, `UiHelpers`, `Dialogs`, `FaqPage`) construct dynamic surfaces such as the 8 radically different tier list layouts, draggable/resizable tiles, free-form 1D/2D canvases, and adaptive `ContentDialog` editors. This avoids deeply nested XAML DataTemplateSelectors and makes pointer capture, hit testing, and custom panel wrapping (`EzWrapPanel`) direct and predictable.
+### 3. Minimal XAML Shell + Code-First WinUI 3 UI
+Only three XAML files remain in the app: `App.xaml`, `MainWindow.xaml`, and `Styles/MinimalStyles.xaml`. Every page, editor surface, library browser, and modal dialog is constructed directly in C# using the concise `Ui.*` fluent builder helpers in `UiHelpers.cs` and plain C# events in the ViewModels. This keeps source size compact, eliminates XAML/converter boilerplate and `DataTemplateSelector` complexity, and makes pointer capture, hit testing, and custom panel wrapping (`EzWrapPanel`) direct and predictable.
 
 ### 4. Snapshot-Based Undo/Redo & Debounced Auto-Save
 In `TierListEditorViewModel`, nearly every state change flows through `MutateAsync(Func<TierListDocument, bool> change)`:
@@ -114,7 +122,7 @@ sequenceDiagram
     participant UI as View / LayoutSurface
     participant VM as TierListEditorViewModel
     participant Doc as TierListDocument
-    participant Hist as UndoRedoStack (max 50)
+    participant Hist as UndoRedoStack (10–200, default 50)
     participant Repo as TierListRepository
 
     UI->>VM: User action (move, swap, edit, switch layout...)
@@ -123,8 +131,8 @@ sequenceDiagram
     VM->>Hist: Push(pre-mutation snapshot)
     VM->>VM: RebuildAsync() (sync ViewModels & load thumbnails)
     VM-->>UI: LayoutSurfaceInvalidated -> Re-render
-    VM->>Repo: ScheduleSave() (250ms debounce)
-    Repo->>Repo: NormalizeIntegrity() + WriteAtomicAsync()
+    VM->>Repo: ScheduleSave() (100–2000 ms, default 250 ms)
+    Repo->>Repo: NormalizeIntegrity() + WriteAtomicJsonAsync()
     VM-->>UI: DocumentSaved -> Update ListsWorkspaceViewModel summary
 ```
 
@@ -137,6 +145,7 @@ When running on Windows, EzTierList reads and writes the following locations:
 | Purpose | Default Path | Notes |
 | :--- | :--- | :--- |
 | **Configuration** | `%LocalAppData%\ez-tierlist\config.toml` | Created with defaults on first launch; never overwritten if a parse error occurs. |
+| **WebView2 Profile** | `%LocalAppData%\ez-tierlist\webview2\` | Persistent browser profile used by the in-app **TierMaker** tab. |
 | **Crash Log** | `%LocalAppData%\ez-tierlist\crash.log` | Appends unhandled XAML, `AppDomain`, and unobserved `Task` exceptions with timestamps and HRESULTs. |
 | **Data Directory** | `%LocalAppData%\ez-tierlist\data\` | Configurable via `general.data_dir` in `config.toml` (supports environment variables like `%OneDrive%\ez-tierlist`). |
 | **Tier Lists** | `<data_dir>\lists\<guid>.json` | One pretty-printed camelCase JSON file per tier list. |

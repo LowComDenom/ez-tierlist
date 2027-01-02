@@ -1,20 +1,19 @@
 # Testing & Showcase Bundle
 
-All automated tests live in `tests/EzTierList.Core.Tests/` using **xUnit 2.9.3** on **.NET 10**. Because `EzTierList.Core` has zero UI dependencies, every storage, model, bundling, config, and updater behavior is tested directly on disk using isolated temporary directories.
+All automated tests live in `tests/EzTierList.Core.Tests/` using **xUnit 2.9.3** on **.NET 10**. Because `EzTierList.Core` has zero UI dependencies, every storage, model, bundling, config, TierMaker, and updater behavior is tested directly on disk using isolated temporary directories and stubbed HTTP handlers.
 
 ---
 
-## Test Suite Architecture (`CoreTests.cs`)
+## Test Suite Architecture
 
-`CoreTests` implements `IDisposable`:
-- On construction, each test creates a fresh unique sandbox directory under `%TEMP%\ez-tl-<guid>`.
-- `Sub(name)` creates named subdirectories inside that sandbox (for separate source/destination asset stores, repos, etc.).
+Both `CoreTests` (`CoreTests.cs`) and `TierMakerTests` (`TierMakerTests.cs`) implement `IDisposable`:
+- On construction, each test creates a unique sandbox directory under `%TEMP%\ez-tl-<guid>` / `%TEMP%\ez-tm-<guid>`.
 - `Dispose()` recursively deletes the temporary folder after each test completes.
 
 ### Running the Tests
 
 ```powershell
-# Run the full test suite
+# Run the full test suite (73 test cases)
 dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj
 
 # Run in Release mode (matches GitHub Actions CI)
@@ -25,11 +24,15 @@ dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj -c Release
 
 ## Test Inventory
 
-`tests/EzTierList.Core.Tests/CoreTests.cs` contains **18 test methods** (17 `[Fact]` tests + 1 `[Theory]` with 6 `[InlineData]` cases = **23 test cases** total):
+The test suite contains **31 test methods** (**73 test cases** total):
+- `CoreTests.cs`: **22 test methods** (21 `[Fact]` + 1 `[Theory]` × 6 = **27 cases**)
+- `TierMakerTests.cs`: **9 test methods** (4 `[Fact]` + 5 `[Theory]` = **46 cases**)
+
+### `CoreTests.cs` (22 methods / 27 cases)
 
 | Test Method | What It Verifies |
 | :--- | :--- |
-| `Config_CreatesRoundTripsFallbacksAndResolvesDataDir` | Default `config.toml` creation, TOML section/key presence, full round-trip of all sections including small (`640×480`) and ultrawide (`5120×1440`) window sizes, `data_dir` resolution, and non-destructive fallback when `config.toml` contains syntax errors. |
+| `Config_CreatesRoundTripsFallbacksAndResolvesDataDir` | Default `config.toml` creation with all 6 sections (`[general]`, `[appearance]`, `[editor]`, `[window]`, `[tier_maker]`, `[[default_tiers]]`), full round-trip serialization including enum helpers, clamping/invalid-enum fallbacks, legacy `config.toml` backward compatibility (missing `[editor]`, `[tier_maker]`, and newer keys), `data_dir` resolution, and non-destructive fallback on syntax errors. |
 | `AssetClassifier_ClassifiesExtensions` (`[Theory]` × 6) | Extension classification for `.png`, `.JPG`, `.webp` (`AssetKind.Image`) and `.pdf`, `.txt`, `""` (`AssetKind.File`). |
 | `AssetStore_DeduplicatesAndCleansOrphans` | SHA-256 deduplication of identical files imported under different names, byte-exact storage retrieval, and `CleanupOrphanedAssetsAsync` removing unreferenced assets while reporting reclaimed bytes. |
 | `Templates_SeedIdempotently_Restore_AndConvertWithIcons` | All 11 built-in seed templates covering all 8 layouts, idempotent seeding (deleted seed stays deleted on re-seed), `RestoreSeedTemplatesAsync`, template-to-list conversion with fresh item GUIDs and preserved icons, and `FromTierList` (structure-only vs. with starter items). |
@@ -47,6 +50,24 @@ dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj -c Release
 | `ThumbnailSizing_EqualizesHeightAcrossAspectRatios` | Confirms `LayoutMetadata.GetTileSize` maintains identical pixel heights across all 5 fixed presets and across `Auto` natural aspect ratios `[0.5..2.0]` while scaling widths monotonically. |
 | `StartMenuShortcut_CreatesReadsAndRemovesLnkFile` | End-to-end COM creation, `TryReadTargetPath()` round-trip verification, and deletion of a real `.lnk` file in `%TEMP%`. |
 | `ReleaseUpdater_ParsesVersionsAssetsChecksumsAndStagesSingleFileUpdate` | SemVer comparison (including `+metadata` and `-prerelease`), GitHub Releases JSON parsing (`-win-x64.zip` + `.sha256` pairing), SHA-256 verification, single-file `.new` staging, generated `.cmd` script assertions, and Zip-Slip rejection on malicious release archives. |
+| `AssetStoreBatch_RepoCacheInvalidation_AndZipCompressionWorkCorrectly` | `RunBatchAsync` deferred `index.json` persistence, `NoCompression` for PNGs vs. deflate compression for text entries in `.zip` exports, and `TierListRepository` summary cache invalidation on external file edits. |
+| `UnplaceItem_NoOpWhenAlreadyUnranked_AndBatchFlushesOnCancel` | Verifies `UnplaceItem` returns `false` without reordering when already unranked, and confirms `RunBatchAsync` still flushes `index.json` when cancelled mid-batch. |
+| `TomlConfig_PersistsAndNormalizesUnrankedPoolLayout` | Backward-compatible defaults when `pool_*` keys are missing, round-trip persistence and clamping for `pool_dock`, `pool_width`, `pool_height`, `pool_x`, and `pool_y`, and unknown dock fallback to `"bottom"`. |
+| `AssetStore_CleanupDetailed_ClearsReadOnlyStaleIndexAndOldTempFiles` | Verifies `CleanupOrphanedAssetsDetailedAsync` removes read-only orphaned files, prunes stale `index.json` entries missing on disk, deletes `.tmp` files older than 5 minutes while preserving fresh `.tmp` files, and returns accurate `RemovedIds` and reclaimed bytes. |
+
+### `TierMakerTests.cs` (9 methods / 46 cases)
+
+| Test Method | What It Verifies |
+| :--- | :--- |
+| `TryExtractSlugFromInput_Valid` (`[Theory]` × 4) | Extracts slugs from `/create/...`, query/fragment URLs, `www.` subdomain, and `/categories/<cat>/<slug>`. |
+| `TryExtractSlugFromInput_InvalidOrUnsafe` (`[Theory]` × 6) | Rejects empty input, incomplete paths, external hosts, and non-URLs. |
+| `ResolveUrl_ValidatesHostSchemeAndTraversal` (`[Theory]` × 6) | Upgrades `http://` and protocol-relative URLs to `https://`, resolves relative paths, rejects `/../` traversal, untrusted hosts, and `javascript:` URIs. |
+| `TryParseCssColorToHex_Valid` (`[Theory]` × 4) | Parses `#RRGGBB`, `#RGB`, `rgb(...)`, and opaque `rgba(...)`. |
+| `TryParseCssColorToHex_Invalid` (`[Theory]` × 4) | Rejects empty strings, `transparent`, zero-alpha `rgba(...)`, and invalid text. |
+| `ParseTemplatesV2AndExtractedPageJson_HandlesBothFormatsFallbackAndFiltering` | Both string-array and `{ src }` `templates-v2` JSON formats, title/ogTitle fallback, placeholder cover filtering, untrusted host filtering, tier color fallback, and DOM-only extraction. |
+| `AdBlocker_ShouldBlockResource_AllowlistAndFirstPartyTrackers` (`[Theory]` × 19) | Allows TierMaker, Cloudflare Turnstile/challenge, jsDelivr, Google Fonts, `data:`, and `blob:`; blocks `/includes/tracker.php`, `smartbanner`, and third-party ad/analytics networks. |
+| `AdBlocker_IsAllowedNavigation_AndCosmeticScript` | Top-level navigation allowlist and `__ezSetAdBlock(true/false)` init script generation. |
+| `ClientAndImporter_CachesPreviewBytesDedupsPreservesOrderAndHandlesPartialFailures` | Preview byte cache reuse, SHA-256 deduplication across items, empty default labels, HTML/404 partial-failure tolerance, `UseMutedPalette`, `MaxParallelDownloads: 0` clamping to `1`, and cancellation handling. |
 
 ---
 
@@ -61,12 +82,12 @@ Verified on every test run by `ExampleBundle_ImportsCleanlyAndExercisesAllFeatur
 - **2 Reusable Templates** — `Classic` (*Creative*, `ItemSize = 112`) and `QuadrantChart` (*Productivity*, `ItemAspectRatio = Square`), both with categories, custom icons, and starter item pools.
 - **11 Deduplicated Assets** — PNG and BMP images, non-image file attachments (e.g., PDF with a custom cover thumbnail), and shared assets referenced across multiple items/lists/templates.
 - **Edge-Case Feature Coverage:**
-  - *Classic*: 6 tiers (including an empty drop-target tier), 13 items, 3 unranked items, custom `CustomSize` on both placed (`148 px`) and unranked (`132 px`) items, an image item with an empty label (`""`), a deduplicated asset shared across items, a text-only item with notes, and a text-only label-only item without notes.
-  - *Pyramid*: `Poster` (2:3) aspect ratio, `120 px` size.
+  - *Classic*: 6 tiers (including an empty drop-target tier), 13 items, 3 unranked items, custom `CustomSize` on both placed (`148 px`) and unranked (`132 px`) items, styled title & subtitle (`Segoe UI`, Bold, `28 px`), an image item with an empty label (`""`), a deduplicated asset shared across items, a text-only item with notes, and a text-only label-only item without notes.
+  - *Pyramid*: `Poster` (2:3) aspect ratio, `120 px` size, styled title & subtitle (`Georgia`, Italic, `24 px`, `#E5C07B`).
   - *Grid*: 3 columns, `ShowGridTierLabels = true`, `Square` tier aspect ratio, `Landscape` item aspect ratio, and a custom-sized item (`136 px`).
   - *RankedList*: `Wide` (16:9) item aspect ratio and an empty rank slot.
   - *AlignmentChart*: 9 cells, `Square` tier aspect ratio, `ShowGridTierLabels = false`.
-  - *Bracket*: Populated through Champion (`r3_s0`).
+  - *Bracket*: Populated through Champion (`r3_s0`) with custom round headers (`Opening Round`, `Semifinals`, `Grand Final`, `Winner`).
   - *Spectrum* & *QuadrantChart*: 4 placed items each with continuous coordinates.
 
 ### Regenerating the Showcase Bundle

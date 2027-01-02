@@ -9,6 +9,7 @@ This page documents prerequisites, NuGet dependencies, MSBuild/WinUI 3 single-fi
 - **Operating System:** Windows 10 (version 2004 / build `10.0.19041.0` or later) or Windows 11, **x64**
 - **.NET SDK:** **.NET 10 SDK** (`10.0.x` or newer)
 - **Windows SDK:** `10.0.26100.0` (bundled with .NET 10 Windows workloads / Visual Studio 2022+ Windows Desktop workload)
+- **Microsoft Edge WebView2 Runtime:** Built into Windows 11 (required for the in-app **TierMaker** browser)
 - **Optional:** Visual Studio 2022 (17.12+) or VS Code with C# Dev Kit
 
 ---
@@ -34,7 +35,7 @@ All three projects enable `<Nullable>enable</Nullable>` and `<ImplicitUsings>ena
 | Property | Value | Purpose |
 | :--- | :--- | :--- |
 | `OutputType` | `WinExe` | Suppresses the console window on launch. |
-| `Version` | `1.5.2` | Default assembly/informational version (overridden by `-p:Version=$version` in CI). |
+| `Version` | `1.7.0` | Default assembly/informational version (overridden by `-p:Version=$version` in CI). |
 | `Platforms` / `RuntimeIdentifier` | `x64` / `win-x64` | Targets 64-bit Windows exclusively. |
 | `UseWinUI` | `true` | Enables WinUI 3 XAML compiler (`.xaml` → `.xbf`) and WinRT projections. |
 | `WindowsPackageType` | `None` | Runs as an unpackaged desktop app (no MSIX package identity required). |
@@ -124,7 +125,7 @@ Remove-Item Env:REGEN_EXAMPLE_BUNDLE
 
 ## CI/CD Release Pipeline (`.github/workflows/release.yml`)
 
-Pushing a version tag matching `v*` (e.g., `v1.5.2`) or `[0-9]*.*` triggers the **Release** workflow on `windows-latest` with `contents: write` permissions.
+Pushing a version tag matching `v*` (e.g., `v1.7.0`) or `[0-9]*.*` triggers the **Release** workflow on `windows-latest` with `contents: write` permissions.
 
 ```mermaid
 flowchart LR

@@ -9,13 +9,11 @@ A Windows desktop application for creating, organizing, and sharing tier lists.
 ## Quick Start
 
 1. Build and run the app (or grab the latest release).
-2. Try importing the included showcase bundle, **`example-tierlist-export.zip`**, via **Import .zip** on the **Lists** or **Templates** page. It is a `batch` bundle exercising all features of the app.
+2. Import **`example-tierlist-export.zip`** via **Import .zip** on **Lists** or **Templates**, or browse and import community templates in-app via the **TierMaker** tab.
 
 ## Configuration (`config.toml`)
 
-On first launch, `ez-tierlist` creates `%LocalAppData%\ez-tierlist\config.toml`:
-
-You can edit `config.toml` directly in any text editor and click **Reload config.toml** in **Settings** to apply changes live.
+On first launch, `ez-tierlist` creates `%LocalAppData%\ez-tierlist\config.toml`. Every preference—appearance, editor defaults, default tiers, window and unranked pool layout, TierMaker options, and behavior—has full parity between **Settings** and `config.toml`. Edit the file directly and click **Reload config.toml** in **Settings** to apply changes live.
 
 ## Building & Running from Source
 
@@ -24,6 +22,7 @@ You can edit `config.toml` directly in any text editor and click **Reload config
 - Windows 10/11 (x64)
 - .NET 10 SDK (or newer)
 - Windows SDK `10.0.26100.0`
+- Microsoft Edge WebView2 Runtime (built into Windows 11; used by the in-app TierMaker browser)
 
 ### Commands
 
@@ -50,11 +49,12 @@ The single-file standalone executable (with all runtimes and UI resources bundle
 ez-tierlist/
 ├── ez-tierlist.sln
 ├── example-tierlist-export.zip   # Showcase tier list bundle exercising every feature
+├── wiki/                         # Documentation source synced to the GitHub Wiki
 ├── src/
-│   ├── EzTierList.Core/          # Pure .NET 10 domain models, TOML config, AssetStore, ZIP bundling
-│   └── EzTierList.App/           # Standalone unpackaged WinUI 3 application
+│   ├── EzTierList.Core/          # Pure .NET 10 models, TOML config, AssetStore, ZIP bundling, TierMaker
+│   └── EzTierList.App/           # Standalone unpackaged WinUI 3 + WebView2 application
 └── tests/
     └── EzTierList.Core.Tests/    # xUnit unit tests for Core
 ```
 
-**Check the wiki for more info.**
+**Check [the wiki](https://github.com/LowComDenom/ez-tierlist/wiki) for more info.**

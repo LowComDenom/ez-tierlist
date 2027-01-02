@@ -8,6 +8,7 @@
 - local persistence
 - archive bundling
 - web image parsing
+- TierMaker parsing, ad blocking, and parallel importing
 - self-update mechanics
 - Windows shell shortcut integration
 
@@ -20,8 +21,9 @@ Its only external NuGet dependency is `Tomlyn` (`2.11.6`).
 | Namespace | Files | Responsibilities |
 | :--- | :--- | :--- |
 | `EzTierList.Core.Models` | `Models.cs`, `TierListDocument.cs`, `TierTemplate.cs` | Domain entities, enums, layout math, document mutations, layout switching, library filtering/sorting |
-| `EzTierList.Core.Config` | `TomlConfig.cs` | `AppConfig` schema, normalization, TOML serialization/deserialization, non-destructive fallback |
-| `EzTierList.Core.Storage` | `AssetStore.cs`, `Repositories.cs`, `BundleArchiveService.cs`, `WebImageHelper.cs`, `GitHubReleaseUpdater.cs`, `StartMenuShortcutService.cs` | Atomic JSON I/O, SHA-256 asset store, list/template repos, `.zip` bundles, browser image fetch, GitHub updater, Start Menu `.lnk` |
+| `EzTierList.Core.Config` | `TomlConfig.cs` | `AppConfig` schema (6 sections + enum helpers), normalization, TOML serialization/deserialization, non-destructive fallback |
+| `EzTierList.Core.Storage` | `AssetStore.cs`, `Repositories.cs`, `BundleArchiveService.cs`, `StorageHelpers.cs`, `WebImageHelper.cs`, `GitHubReleaseUpdater.cs`, `StartMenuShortcutService.cs` | Atomic JSON/text I/O, HTTP/2 helper, SHA-256 asset store, list/template repos, `.zip` bundles, browser image fetch, GitHub updater, Start Menu `.lnk` |
+| `EzTierList.Core.TierMaker` | `TierMakerCore.cs`, `TierMakerService.cs` | TierMaker URL/slug validation, DOM/`templates-v2` extraction parser, allowlist ad blocker, HTTP/2 image downloader with byte cache, parallel importer |
 
 ---
 
@@ -35,24 +37,29 @@ Defines the foundational types and static helpers shared across the codebase:
   - `TileSize`: `Compact`, `Medium`, `Large`
   - `AssetKind`: `Image`, `File`
   - `TierListLayout`: `Classic = 0`, `Pyramid`, `Grid`, `RankedList`, `AlignmentChart`, `Bracket`, `Spectrum`, `QuadrantChart`
-  - `AspectRatioPreset` & `TierAspectRatioPreset`: `Auto`, `Square` (1:1), `Portrait` (3:4), `Poster` (2:3), `Landscape` (4:3), `Wide` (16:9)
+  - `AspectRatioPreset`: `Auto`, `Square` (1:1), `Portrait` (3:4), `Poster` (2:3), `Landscape` (4:3), `Wide` (16:9) — shared by both item and tier aspect ratios
+  - `TitleFontStyle`: `Normal`, `Bold`, `Italic`
   - `ListSortOrder`: `RecentlyUpdated`, `NameAscending`, `NameDescending`, `MostItems`, `Layout`
   - `TemplateSortOrder`: `RecentlyUpdated`, `NameAscending`, `NameDescending`, `Layout`, `MostStarterItems`
 
 - **`AssetClassifier`:**
   - `ClassifyExtension(string? ext)` classifies `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.gif`, and `.ico` as `AssetKind.Image`, everything else as `AssetKind.File`.
-  - `NormalizeExtension(string? ext)` lowercases, ensures a leading `.`, and strips path separators and invalid filename characters.
+  - `NormalizeExtension(string? ext)` lowercases, ensures a leading `.`, and strips path separators and invalid filename characters via `FileOps.StripInvalidFileChars`.
 
 - **Data Entities:**
   - `AssetRecord`: SHA-256 `Id`, `OriginalFileName`, `Extension`, `Kind`, `SizeBytes`, `StoredFileName`, `AddedAtUtc`.
-  - `TierItem`: `Id`, `Label`, `Notes?`, `AssetId?`, `CoverAssetId?`, `AccentColor?`, `CustomSize?`, plus `Clone(bool newId)`.
+  - `TierItem`: `Id`, `Label`, `Notes?`, `AssetId?`, `CoverAssetId?`, `AccentColor?`, `CustomSize?`, plus `Clone(bool newId)` and `Normalize()`.
   - `TierRow`: `Id`, `Name`, `ColorHex`, `ItemIds` (`List<Guid>`), `Clone()`.
   - `TierDefinition`: lightweight `(Name, Color)` pair used by templates, summaries, and `config.toml` default tiers.
   - `ItemPosition`: normalized `(X, Y)` coordinates in `[0.0, 1.0]`.
-  - `LayoutOptions`: holds all layout-specific settings (`GridColumns`, `AlignmentColumns`, `AlignmentRows`, `BracketSize`, `Spectrum*Label`, `Quadrant*Label`, `QuadrantCornerLabels`, `ItemAspectRatio`, `TierAspectRatio`, `ItemSize`, `ShowGridTierLabels`). `Normalize()` clamps `GridColumns` (`2..4`), snaps `BracketSize` to `4`/`8`/`16`, clamps `ItemSize` (`56..260`), guarantees 2–5 alignment headers per axis, and pads/truncates `QuadrantCornerLabels` to exactly 4 strings.
+  - `LayoutOptions`: holds all layout-specific settings:
+    - Sizing & ratios: `GridColumns` (`2..4`), `BracketSize` (`4`/`8`/`16`), `ItemSize` (`56..260`), `ItemAspectRatio`, `TierAspectRatio`.
+    - Axis & corner labels: `AlignmentColumns`, `AlignmentRows`, `SpectrumLeftLabel`, `SpectrumRightLabel`, `QuadrantTopLabel`, `QuadrantBottomLabel`, `QuadrantLeftLabel`, `QuadrantRightLabel`, `QuadrantCornerLabels` (4 strings).
+    - Visibility & headers: `ShowTierLabels` (default `true`), `ShowGridTierLabels` (default `false`), `ShowAlignmentHeaders` (default `true`), `ShowBracketRoundHeaders` (default `true`), `BracketRoundHeaders` (up to 5 custom names with `GetDefaultBracketRoundHeaders` / `GetBracketRoundHeader` helpers), `ShowSpectrumLabels` (default `true`), `ShowQuadrantLabels` (default `true`).
+    - Styled per-list title & subtitle: `ShowTitle` (default `false`), `TitleFontSize` (`12..72`, default `28`), `TitleFontFamily`, `TitleColorHex`, `TitleStyle` (`TitleFontStyle.Bold`), `SubtitleText`.
 
 - **`LayoutMetadata`:**
-  - Supplies display names (`GetDisplayName`), compact card badges (`GetShortBadge`), descriptions (`GetDescription`), and `UsesTierRows(layout)` (`true` for `Classic`, `Pyramid`, `Grid`, `RankedList`).
+  - Supplies display names (`GetDisplayName`), compact card badges (`GetShortBadge`), `BuiltInTitleFonts`, and `UsesTierRows(layout)` (`true` for `Classic`, `Pyramid`, `Grid`, `RankedList`).
   - **Height-Equalized Thumbnail Sizing:**
     - `ResolveRatio(preset, naturalRatio)` returns the preset aspect ratio, or for `Auto` clamps the image's natural width/height ratio into `[0.45, 2.4]` (defaulting to `1.0`).
     - `GetTileSizeForHeight(targetHeight, preset, naturalRatio, maxWidth)` keeps tile heights uniform across mixed aspect ratios (`w = round(h * r)`), scaling both dimensions down proportionally if `w > maxWidth` (with a 24 px height floor).
@@ -75,7 +82,7 @@ Defines the foundational types and static helpers shared across the codebase:
   - *Spectrum / QuadrantChart*: swaps `ItemPositions` (or exchanges a placed position with an unranked slot).
   - *Bracket*: resolves each item's active slot (preferring explicit slot keys when an item appears in multiple rounds) and swaps slot↔slot, slot↔unranked, or unranked↔unranked without removing an advancing item from unranked if it still occupies another round.
   - *Row/Grid/Ranked/Alignment*: swaps exact `(List<Guid>, index)` slots anywhere across tiers and the unranked tray.
-- **`RemoveItem(itemId)`** / **`UnplaceItem(itemId)`**: Removes from all placement structures; `RemoveItem` also deletes from `Items`, while `UnplaceItem` appends to `UnrankedItemIds`.
+- **`RemoveItem(itemId)`** / **`UnplaceItem(itemId)`**: Removes from all placement structures; `RemoveItem` also deletes from `Items`, while `UnplaceItem` appends to `UnrankedItemIds` (and is a no-op returning `false` when already unranked).
 - **`SetItemPosition(itemId, x, y)`**: Clamps `(x, y)` to `[0, 1]` and moves the item into `ItemPositions`.
 
 #### Bracket Operations
@@ -88,9 +95,9 @@ Bracket slots use string keys `"r{round}_s{slot}"` (`MakeBracketSlotKey` / `TryP
 - **`SetBracketSize(size)`**: Snaps to `4`/`8`/`16`, strips out-of-bounds slots, and calls `NormalizeIntegrity()`.
 
 #### Tier & Alignment Operations
-- **`EnsureAlignmentDimensions()`**: Resizes `Tiers` to `AlignmentRows.Count * AlignmentColumns.Count`. Auto-names newly added cells (`"{Col} {Row}"`, or `"True {Row}"` when row and column match, e.g. `"True Neutral"`) and cycles through a 9-color `AlignPalette`. Excess cells return their items to unranked before removal.
+- **`EnsureAlignmentDimensions()`**: Resizes `Tiers` to `AlignmentRows.Count * AlignmentColumns.Count`. Auto-names newly added cells (`"{Col} {Row}"`, or `"True {Row}"` when row and column match, e.g. `"True Neutral"`) and cycles through a 9-color palette. Excess cells return their items to unranked before removal.
 - **`EnforceRankedListConstraint()`**: Keeps only `ItemIds[0]` per rank and returns extra items to unranked.
-- **`DeleteTier(id)`**, **`DeleteTiers(ids)`**, **`ClearTier(id)`**, **`MoveTier(id, delta)`**, **`ResetAllItemsToUnranked()`**: Non-destructive tier management (items are always preserved in `UnrankedItemIds`).
+- **`DeleteTier(id)`**, **`DeleteTiers(ids)`**, **`ClearTier(id)`**, **`MoveTier(id, delta)`**, **`SetAllTiersColor(hex)`**, **`SetTiersColor(ids, hex)`**, **`ResetAllItemsToUnranked()`**: Non-destructive tier management (items are always preserved in `UnrankedItemIds`).
 
 #### Non-Destructive Layout Switching (`SwitchLayout`)
 Switching between any two layouts preserves all items and translates placements intelligently:
@@ -116,64 +123,95 @@ Represents reusable blueprints with optional starter item pools:
 
 ## 2. Configuration (`Config/TomlConfig.cs`)
 
-- **`AppConfig`**, **`GeneralConfig`**, **`AppearanceConfig`**, **`WindowConfig`**: Strongly typed settings hierarchy with `CreateDefault()` and `Normalize()`.
+- **`AppConfig`** holds 6 configuration sections:
+  - `GeneralConfig` (`[general]`): `DataDir`, `ConfirmDelete`, `OpenLastListOnStartup`, `CheckForUpdatesOnStartup`, `LastOpenedListId`, `DefaultListSort`, `DefaultTemplateSort`.
+  - `AppearanceConfig` (`[appearance]`): `Theme`, `TileSize`, `ShowItemLabels`, `TierLabelWidth`.
+  - `EditorConfig` (`[editor]`): `DefaultLayout`, `DefaultAspectRatio`, `ShowTierLabelsByDefault`, `ShowTitleByDefault`, `DefaultZoomPercent`, `UndoHistoryDepth`, `AutosaveDelayMs`.
+  - `WindowConfig` (`[window]`): `Width`, `Height`, `SidebarExpanded`, `PoolDock`, `PoolWidth`, `PoolHeight`, `PoolX`, `PoolY`.
+  - `TierMakerConfig` (`[tier_maker]`): `AdblockEnabled`, `DefaultUseMutedPalette`, `SaveTemplateOnListImport`, `IncludeCoverIcon`, `MaxParallelDownloads`.
+  - `List<TierDefinition>` (`[[default_tiers]]`): default Classic tier rows.
+- **Enum conversion helpers** keep string values normalized and symmetric:
+  - `GetTileSizeEnum` / `SetTileSizeEnum`
+  - `GetDefaultLayoutEnum` / `SetDefaultLayoutEnum`
+  - `GetDefaultAspectRatioEnum` / `SetDefaultAspectRatioEnum`
+  - `GetDefaultListSortEnum` / `SetDefaultListSortEnum`
+  - `GetDefaultTemplateSortEnum` / `SetDefaultTemplateSortEnum`
+- **`Normalize()`** null-coalesces missing tables (preserving backward compatibility with older `config.toml` files), validates enum strings, and clamps all numeric ranges.
 - **`TomlConfigService`**:
   - Defaults to `%LocalAppData%\ez-tierlist\config.toml` (accepts an override path for testing).
   - `Load()` auto-creates the default file if missing; catches parse errors and returns `ConfigLoadResult { IsFallback = true }` without touching the user's broken file.
-  - `Save(config)` normalizes, prepends the documentation comment header, and performs a locked, atomic temp-file + move write with 3 retries.
+  - `Save(config)` normalizes, prepends the documentation comment header, and writes atomically via `FileOps.WriteAtomicText`.
   - `ResolveDataDirectory(config)` expands environment variables in `general.data_dir` or falls back to `<configDir>\data`.
 
 ---
 
 ## 3. Storage & Integrations (`Storage/`)
 
+### `Storage/StorageHelpers.cs`
+Centralizes shared I/O and HTTP primitives:
+- **`JsonDefaults`** (internal): Shared `JsonSerializerOptions` (camelCase + string enums + indented).
+- **`FileOps`**:
+  - `StripInvalidFileChars` and `SanitizeFileName` (stack-allocates small buffers via `SearchValues<char>`).
+  - `ValidateArchivePath`: Rejects empty paths, leading `/`, `:`, `\0`, and `..` segments against Zip-Slip.
+  - `WriteAtomicText` & `WriteAtomicJsonAsync<T>`: Serializes to a temp file, synchronizes per normalized path via `ConcurrentDictionary<string, SemaphoreSlim>` (`Gates`), and replaces the target with `File.Move(..., overwrite: true)` using 3 retries (`30/60/90 ms` backoff).
+- **`HttpOps`** (internal):
+  - `CreateClient`: Builds an `HttpClient` backed by `SocketsHttpHandler` (`AutomaticDecompression = All`, 5 min pooled connection lifetime, `MaxConnectionsPerServer = 12`, HTTP/2 `RequestVersionOrLower`).
+  - `CopyBoundedAsync`: Pooled 80 KB streaming copy enforcing a strict byte cap.
+
 ### `Storage/AssetStore.cs`
-- **`JsonDefaults`** (internal): Shared `JsonSerializerOptions` (camelCase + string enums + indented) and `WriteAtomicAsync<T>` guarded by a `ConcurrentDictionary<string, SemaphoreSlim>` keyed by normalized full file path.
-- **`AssetStore`**:
-  - Manages `<dataDir>\assets\` and `index.json`, synchronized via a `SemaphoreSlim _gate`.
-  - `ImportFileAsync` / `ImportStreamAsync`: Streams bytes in 80 KB chunks into a `.import-<guid>.tmp` file while hashing with `IncrementalHash(SHA256)`. If `hash` already exists in `_index` and the file is present on disk, returns the existing `AssetRecord` without duplicating storage.
-  - `DeleteAssetsAsync(ids)` and `CleanupOrphanedAssetsAsync(referencedIds)`: Delete unreferenced files, update `index.json` atomically, and return `(RemovedCount, BytesReclaimed)`.
+- Manages `<dataDir>\assets\` and `index.json`, synchronized via a `SemaphoreSlim _gate`.
+- **`RunBatchAsync` / `FlushIndexAsync`**: Defers `index.json` disk writes until the outermost batch finishes (flushing even if cancelled mid-batch), dramatically speeding up bulk imports.
+- **`ImportFileAsync` / `ImportStreamAsync`**: Streams bytes in 80 KB chunks into a `.import-<guid>.tmp` file while hashing with `IncrementalHash(SHA256)`. If the hash already exists and the file is present on disk, returns the existing `AssetRecord` without duplicating storage.
+- **`TryGetFile`**: Resolves an asset ID to both its `AssetRecord` and verified on-disk full path.
+- **`DeleteAssetsAsync(ids)`**, **`CleanupOrphanedAssetsAsync(refs)`**, and **`CleanupOrphanedAssetsDetailedAsync(refs)`**:
+  - `CleanupOrphanedAssetsDetailedAsync` returns `(RemovedCount, BytesReclaimed, FailedCount, RemovedIds)`.
+  - Hardened deletion clears `FileAttributes.ReadOnly`, retries 3× (`30/60/90 ms`) on `IOException`/`UnauthorizedAccessException`, prunes stale `index.json` records whose files are missing, and removes orphaned `.tmp` files older than 5 minutes.
 
 ### `Storage/Repositories.cs`
-- **`TierListRepository`**: CRUD for `<dataDir>\lists\<guid>.json`. Silently skips corrupted JSON files during `GetAllAsync()` so one damaged file never breaks the whole library.
-- **`TemplateRepository`**: CRUD for `<dataDir>\templates\<guid>.json` plus built-in template seeding:
-  - `CreateSeedTemplates()` returns **11 built-in templates** with deterministic GUIDs `10000000-0000-0000-0000-000000000001..11`:
-    1. *Classic S–F* (`Classic`)
-    2. *Compact S–D* (`Classic`)
-    3. *Priority Matrix* (`Classic`, Productivity)
-    4. *5-Star Scale* (`Classic`)
-    5. *Pyramid Ranking* (`Pyramid`)
-    6. *Category Grid* (`Grid`, 3 columns)
-    7. *Top 5 Ranked List* (`RankedList`)
-    8. *Alignment Chart (3×3)* (`AlignmentChart`)
-    9. *8-Team Bracket* (`Bracket`, 8 entrants)
-    10. *Rating Spectrum* (`Spectrum`)
-    11. *2×2 Quadrant Chart* (`QuadrantChart`)
-  - `EnsureSeedTemplatesAsync()` tracks seeded IDs in `.seeded-ids.json` (with backwards-compatible migration for older installs that already had the first 4 seeds) so deleted built-in templates stay deleted until the user invokes `RestoreSeedTemplatesAsync()`.
+- **`TierListRepository`**: CRUD for `<dataDir>\lists\<guid>.json`, backed by a timestamp-validated summary cache that automatically refreshes when files are modified externally. Silently skips corrupted JSON files so one damaged file never breaks the whole library.
+- **`TemplateRepository`**: CRUD for `<dataDir>\templates\<guid>.json` plus **11 built-in seed templates** (`10000000-0000-0000-0000-000000000001..11`) tracked in `.seeded-ids.json` so deleted seeds stay deleted until `RestoreSeedTemplatesAsync()` is called.
 
 ### `Storage/BundleArchiveService.cs`
 - Handles `ExportTierListAsync`, `ExportTemplateAsync`, `ExportBatchAsync`, and `ImportBundleAsync`.
-- Exports deep-cloned, normalized documents alongside deduplicated `assets/<sha256><ext>` entries into a `.tmp` zip, then atomically moves it into place.
-- Imports validate every entry path against Zip-Slip (`ValidatePath`), verify `SchemaVersion == 1`, import embedded assets into `AssetStore`, remap asset references, assign fresh GUIDs, and return a `BundleImportResult` with any non-fatal warnings.
+- Uses `CompressionLevel.NoCompression` for already-compressed image extensions (PNG, JPEG, WebP, GIF, etc.) to save CPU while deflating JSON/manifest and compressible attachments.
+- Imports validate archive paths via `FileOps.ValidateArchivePath`, verify `SchemaVersion == 1`, re-hash embedded assets through `AssetStore`, remap asset IDs, assign fresh GUIDs, and return non-fatal `Warnings`.
 
 ### `Storage/WebImageHelper.cs`
 Powers dragging images directly from web browsers (Chrome, Edge, Firefox) into EzTierList:
 - Uses C# source-generated `[GeneratedRegex]` patterns (`SourceUrlRegex`, `ImgSrcRegex`, `ImgSrcSetRegex`, `DataUriRegex`, `QueryFormatRegex`).
-- **`ExtractImageCandidates(html, webLink, text)`**: Parses Windows CF_HTML `SourceURL:` for resolving relative URLs and deriving a `Referer` origin; prioritizes `<img src>` and `<img srcset>` ahead of `<a href>` / `webLink` so dragging a linked image downloads the actual image rather than the target HTML page.
-- **`TryDecodeDataUri`**: Decodes `data:image/*;base64,...` inline images up to 25 MB.
-- **`DetectImageExtension`**: Inspects magic bytes first (PNG, JPEG, GIF, RIFF/WEBP, BMP, ICO), rejects payloads starting with `<` (HTML/SVG error pages), and falls back to MIME type and URL path/query extension hints.
-- **`DownloadImageAsync`**: Tries each candidate sequentially; if an initial GET fails (e.g., hotlink protection), retries with the page's `Referer` header. Enforces a 25 MB streaming limit and 20-second timeout.
+- Extracts and prioritizes `<img src>` / `<img srcset>` ahead of `<a href>` / `webLink`, decodes `data:image/*;base64,...` URIs up to 25 MB, sniffs magic bytes (rejecting HTML/SVG payloads), and retries hotlink-protected URLs with the page's `Referer`.
 
 ### `Storage/GitHubReleaseUpdater.cs`
 Implements zero-dependency in-app self-updates from GitHub Releases (`LowComDenom/ez-tierlist`):
-- **`TryParseVersion` / `IsNewerVersion`**: Strips leading `v`, build metadata (`+...`), and prerelease tags (`-...`); considers stable `v1.4.0` newer than `v1.4.0-beta.1`.
-- **`GetLatestReleaseAsync` / `ParseLatestReleaseJson`**: Calls `/repos/{owner}/{repo}/releases/latest`, selects HTTPS assets ending in `-win-x64.zip` (or `-win-x64.exe`), and pairs the companion `.sha256` checksum asset.
-- **`DownloadAndStageReleaseAsync`**: Downloads up to 250 MB into `%TEMP%\ez-tierlist-dl-*`, verifies SHA-256 via `VerifySha256` if a checksum URL exists, calls `ExtractAndStageUpdate`, and writes a `.cmd` script.
-- **`ExtractAndStageUpdate`**: Blocks running under `dotnet.exe`, probes write permissions in the install folder (`EnsureWritableDirectory`), extracts with Zip-Slip protection, and stages either `<currentExe>.new` (single-file) or a payload directory (multi-file).
-- **`BuildApplyScript` / `LaunchApplyScript`**: Generates a hidden `cmd.exe` script that retries replacing the locked `.exe` up to 40 times (~40s) after the app exits, relaunches `"%TARGET%"`, deletes the staging folder, and self-deletes (`del /f /q "%~f0"`).
+- Parses SemVer tags (stripping `v`, `+metadata`, and handling `-prerelease` ordering), selects `-win-x64.zip` (or `.exe`) + companion `.sha256` checksum, verifies the digest, checks install-folder write permissions, extracts with Zip-Slip protection, stages `.new` / payload directory, and launches a self-deleting `.cmd` apply script.
 
 ### `Storage/StartMenuShortcutService.cs`
-- Uses Win32 COM interop (`[ComImport]` `ShellLinkCoClass` `00021401-...`, `IShellLinkW` `000214F9-...`, and `IPersistFile`) to create, inspect (`TryReadTargetPath`), and remove `%AppData%\Microsoft\Windows\Start Menu\Programs\ez-tierlist.lnk` without requiring PowerShell or external dependencies. Explicitly releases COM wrappers via `Marshal.FinalReleaseComObject`.
+- Uses Win32 COM interop (`ShellLinkCoClass`, `IShellLinkW`, `IPersistFile`) to create, inspect (`TryReadTargetPath`), and remove `%AppData%\Microsoft\Windows\Start Menu\Programs\ez-tierlist.lnk`, explicitly releasing COM wrappers via `Marshal.FinalReleaseComObject`.
+
+---
+
+## 4. TierMaker Integration (`TierMaker/`)
+
+### `TierMaker/TierMakerCore.cs`
+- **Records:**
+  - `TierMakerTemplateDetails`: extracted template metadata, aspect ratio hint, tier definitions, and deduplicated image URLs.
+  - `TierMakerImportOptions`: `TitleOverride`, `DescriptionOverride`, `CategoryOverride`, `Layout`, `AspectRatioOverride`, `UseMutedPalette`, `IncludeCoverIcon`, and `MaxParallelDownloads` (default `10`).
+  - `TierMakerImportProgress` & `TierMakerImportResult`.
+- **`TierMakerPalettes`**: Official `TierMaker` bright colors and `EzMuted` muted tier colors.
+- **`TierMakerParser`**:
+  - `IsAllowedTierMakerUri` & `ResolveUrl`: Strict `tiermaker.com` / `*.tiermaker.com` HTTPS normalization and raw path-traversal (`/../`, trailing `/..`) rejection before `Uri.TryCreate`.
+  - `TryExtractSlugFromInput`: Supports `/create/<slug>` and `/categories/<cat>/<slug>` URLs while rejecting unsafe hosts and slugs.
+  - `TryParseCssColorToHex`: Parses `#RGB`, `#RRGGBB`, `rgb(...)`, and opaque `rgba(...)`.
+  - `ParseTemplatesV2Json`: Handles both string-array and object-array (`{ src }`) formats from `/api/?type=templates-v2`.
+  - `ParseExtractedPageJson`: Merges extracted page metadata, tiers, `templates-v2` API results, and DOM image URLs (filtering placeholders and untrusted origins).
+- **`TierMakerAdBlocker`**:
+  - `IsAllowedNavigation`: Restricts WebView2 top-level navigation to `tiermaker.com`, `cloudflare.com`, `about:blank`, `data:`, and `blob:`.
+  - `ShouldBlockResource`: First-party allowlist blocking all third-party hosts except required Cloudflare/CDN/font hosts (`cloudflare.com`, `cdn.jsdelivr.net`, `fonts.googleapis.com`, `fonts.gstatic.com`, `ajax.googleapis.com`, `code.jquery.com`, `unpkg.com`) and blocking known first-party tracker paths (`/includes/tracker.php`, `/smartbanner`).
+  - `CosmeticCss` & `BuildCosmeticInitScript(enabled)`: Injects/toggles a `<style id="ez-adblock">` sheet hiding ad rails, anchors, banners, and promo containers via `window.__ezSetAdBlock(on)`.
+
+### `TierMaker/TierMakerService.cs`
+- **`TierMakerClient`**: Uses `HttpOps.CreateClient` (HTTP/2) to download images from `tiermaker.com` with a 25 MB cap, magic-byte validation via `WebImageHelper.DetectImageExtension`, 1 retry on HTTP `429`/5xx, and a bounded FIFO byte cache (32 entries, ≤ 2 MB per image) so previewed images don't get re-downloaded during import.
+- **`TierMakerImporter`**: `ImportTemplateAsync` downloads the optional cover icon and starter images inside `AssetStore.RunBatchAsync` using `Parallel.ForEachAsync` with `MaxDegreeOfParallelism = Math.Clamp(options.MaxParallelDownloads, 1, 16)`, reporting progress, tolerating partial failures with warnings, preserving image order, and optionally applying `TierMakerPalettes.EzMuted`.
 
 ---
 

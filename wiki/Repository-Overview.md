@@ -73,7 +73,7 @@ ez-tierlist/
     └── EzTierList.Core.Tests/               # xUnit unit test project targeting net10.0
         ├── EzTierList.Core.Tests.csproj
         ├── CoreTests.cs                     # 22 xUnit test methods (27 cases) covering Core models/storage/config
-        ├── WebImportTests.cs                # 10 xUnit test methods (47 cases) covering parser, ad blocker & importer
+        ├── WebImportTests.cs                # 16 xUnit test methods (78 cases) covering multi-source import, ad blocker & fetcher
         └── ExampleBundleGenerator.cs        # Utility invoked via REGEN_EXAMPLE_BUNDLE=1 to update example-tierlist-export.zip
 ```
 
@@ -100,7 +100,7 @@ Notice how platform configurations are mapped in the solution file:
 ### 1. Strict Core / UI Separation
 All domain logic, layout conversion math, file persistence, TOML config management, SHA-256 asset storage, `.zip` archiving, browser image downloading, external web import/ad-blocking, Start Menu COM interop, and GitHub release updating live in **`EzTierList.Core`**.
 
-Because `EzTierList.Core` targets plain `net10.0` with **zero WinUI / WinRT references**, the entire business logic layer can be unit-tested quickly via standard `dotnet test` (74 test cases) without spinning up a WinUI dispatcher or MSIX package.
+Because `EzTierList.Core` targets plain `net10.0` with **zero WinUI / WinRT references**, the entire business logic layer can be unit-tested quickly via standard `dotnet test` (105 test cases) without spinning up a WinUI dispatcher or MSIX package.
 
 ### 2. Service Hub (`AppServices`)
 `EzTierList.App` uses a lightweight, static root service container (`App.Services`, an instance of `AppServices`) instead of a heavy DI container. It owns:

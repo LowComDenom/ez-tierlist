@@ -5,9 +5,14 @@ public static class WebImportDialog {
 
     public static async Task ShowPreviewAndImportAsync(XamlRoot root, AppServices svc, WebTemplateDetails d) {
         ArgumentNullException.ThrowIfNull(d);
+        var effectiveItems = d.GetEffectiveItems();
+        var imageSeeds = effectiveItems.Select(i => i.ImageUrl).Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var hasLabels = effectiveItems.Any(i => !string.IsNullOrWhiteSpace(i.Label));
+
         var openListId = await Dialogs.RunExclusiveAsync<Guid?>(async () => {
             var dlg = new ContentDialog {
-                Title = "Import Web Template", PrimaryButtonText = "Import & Start List", SecondaryButtonText = "Save as Template",
+                Title = d.HasPlacements ? "Import Web List" : "Import Web Template",
+                PrimaryButtonText = "Import & Start List", SecondaryButtonText = "Save as Template",
                 CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = root
             };
             svc.ApplyTheme(dlg);
@@ -18,12 +23,15 @@ public static class WebImportDialog {
             void SafeCancel(CancellationTokenSource? cts) { try { cts?.Cancel(); } catch (ObjectDisposedException) { } }
 
             var (coverImg, coverPh) = (new Image { Stretch = Stretch.UniformToFill }, Ui.Icon("\uE8F1", 22).Align(HorizontalAlignment.Center, VerticalAlignment.Center, opacity: 0.45));
-            var coverUrl = !WebTemplateParser.IsPlaceholderThumbnail(d.CoverImageUrl) ? d.CoverImageUrl : d.ImageUrls.FirstOrDefault();
+            var coverUrl = !WebTemplateParser.IsPlaceholderThumbnail(d.CoverImageUrl) ? d.CoverImageUrl : imageSeeds.FirstOrDefault();
             if (!WebTemplateParser.IsPlaceholderThumbnail(coverUrl)) _ = LoadThumbAsync(svc, coverUrl, 160, d.TemplateUrl, coverImg, coverPh, previewCts.Token);
 
+            var defLayout = d.SuggestedLayout ?? svc.Config.GetDefaultLayoutEnum();
             var badges = Ui.HStack(6);
+            if (d.HasPlacements) badges.Children.Add(Ui.Border(Ui.Text("Filled list", 11, bold: true, opacity: 0.9), "EzSmallBadgeBorderStyle", new(6, 2, 6, 2)));
             if (!string.IsNullOrWhiteSpace(d.CategoryName)) badges.Children.Add(Ui.Border(Ui.Text(d.CategoryName, 11, opacity: 0.8), "EzSmallBadgeBorderStyle", new(6, 2, 6, 2)));
-            badges.Children.Add(Ui.Text($"{d.ImageUrls.Count:N0} image(s) · {d.Tiers.Count} tier(s)", 12, opacity: 0.68).Align(v: VerticalAlignment.Center));
+            badges.Children.Add(Ui.Text(LayoutMetadata.GetDisplayName(defLayout), 12, opacity: 0.68).Align(v: VerticalAlignment.Center));
+            badges.Children.Add(Ui.Text($"· {effectiveItems.Count:N0} item(s)", 12, opacity: 0.68).Align(v: VerticalAlignment.Center));
             var openLink = new HyperlinkButton { Content = "Open source page", Padding = new(0, 2, 0, 2), FontSize = 12 };
             if (Uri.TryCreate(d.TemplateUrl, UriKind.Absolute, out var tplUri)) openLink.NavigateUri = tplUri;
             var header = Ui.Grid("Auto,*", colGap: 12, items: [
@@ -49,44 +57,50 @@ public static class WebImportDialog {
             }
             var defMuted = svc.Config.Web.DefaultUseMutedPalette;
             RebuildTiers(defMuted);
+            tierSection.Visibility = Ui.Vis(LayoutMetadata.UsesTierRows(defLayout));
 
             var thumbPanel = new EzWrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
-            var showCount = Math.Min(PreviewLimit, d.ImageUrls.Count);
+            var showCount = Math.Min(PreviewLimit, imageSeeds.Count);
             for (var i = 0; i < showCount; i++) {
                 var (img, ph) = (new Image { Stretch = Stretch.UniformToFill }, Ui.Icon("\uEB9F", 16).Align(HorizontalAlignment.Center, VerticalAlignment.Center, opacity: 0.35));
                 thumbPanel.Children.Add(Ui.Border(new Grid { Children = { ph, img } }, "EzTileBorderStyle", radius: 6, w: 50, h: 50));
-                _ = LoadThumbAsync(svc, d.ImageUrls[i], 120, d.TemplateUrl, img, ph, previewCts.Token);
+                _ = LoadThumbAsync(svc, imageSeeds[i], 120, d.TemplateUrl, img, ph, previewCts.Token);
             }
-            if (d.ImageUrls.Count > showCount)
-                thumbPanel.Children.Add(Ui.Border(Ui.Text($"+{d.ImageUrls.Count - showCount:N0} more", 11, bold: true, opacity: 0.8).Align(HorizontalAlignment.Center, VerticalAlignment.Center), "EzSmallBadgeBorderStyle", new(10, 0, 10, 0), 6, h: 50));
+            if (imageSeeds.Count > showCount)
+                thumbPanel.Children.Add(Ui.Border(Ui.Text($"+{imageSeeds.Count - showCount:N0} more", 11, bold: true, opacity: 0.8).Align(HorizontalAlignment.Center, VerticalAlignment.Center), "EzSmallBadgeBorderStyle", new(10, 0, 10, 0), 6, h: 50));
+            var previewSection = Ui.Stack(6, Ui.Text($"Images preview ({showCount} of {imageSeeds.Count:N0})", 12, bold: true), thumbPanel);
+            previewSection.Visibility = Ui.Vis(imageSeeds.Count > 0);
 
             var titleBox = Ui.Box("Name", d.Title, "Template name");
             var catBox = Ui.Box("Category (optional)", d.CategoryName, "e.g. Video Games, Anime");
             var descBox = Ui.Box("Description (optional)", d.Description, "Optional description", height: 58);
-            var defLayout = svc.Config.GetDefaultLayoutEnum();
             var layoutCombo = UiHelpers.BuildLayoutCombo("Layout", (int)defLayout);
-            tierSection.Visibility = Ui.Vis(LayoutMetadata.UsesTierRows(defLayout));
             layoutCombo.SelectionChanged += (_, _) => tierSection.Visibility = Ui.Vis(LayoutMetadata.UsesTierRows(LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)]));
             var selectedAspect = d.SuggestedAspectRatio;
             var aspectCombo = Ui.Combo("Item thumbnail aspect ratio", LayoutMetadata.AspectRatios, d.SuggestedAspectRatio, LayoutMetadata.GetAspectRatioLabel, p => selectedAspect = p);
+
             var mutedChk = new CheckBox { Content = "Use EzTierList muted tier colors", IsChecked = defMuted };
             mutedChk.Checked += (_, _) => RebuildTiers(true); mutedChk.Unchecked += (_, _) => RebuildTiers(false);
+            var includeLabelsChk = new CheckBox { Content = "Include item names as labels", IsChecked = true, Visibility = Ui.Vis(hasLabels) };
+            var preservePlacementsChk = new CheckBox { Content = "Preserve item placements when starting a list", IsChecked = true, Visibility = Ui.Vis(d.HasPlacements) };
             var alsoSaveChk = new CheckBox { Content = "Also save to My Templates when starting a list", IsChecked = svc.Config.Web.SaveTemplateOnListImport };
             var includeCoverChk = new CheckBox { Content = "Use cover image as list icon", IsChecked = svc.Config.Web.IncludeCoverIcon };
 
-            var progressBar = new ProgressBar { Minimum = 0, Maximum = Math.Max(1, d.ImageUrls.Count) };
+            var progressBar = new ProgressBar { Minimum = 0, Maximum = Math.Max(1, imageSeeds.Count) };
             var statusTxt = Ui.Text("", 12, opacity: 0.78);
             var progressPanel = Ui.Stack(6, progressBar, statusTxt); progressPanel.Visibility = Visibility.Collapsed;
             var errorBar = new InfoBar { Title = "Import failed", Severity = InfoBarSeverity.Error, IsOpen = false, IsClosable = true };
-            var largeWarning = new InfoBar { Title = "Large template", Message = $"This template has {d.ImageUrls.Count:N0} images. Downloading may take a moment and can be cancelled at any time.", Severity = InfoBarSeverity.Informational, IsOpen = d.ImageUrls.Count >= 200, IsClosable = false };
+            var catalogNoteBar = new InfoBar { Title = "Catalog subset", Message = d.CatalogNote ?? "", Severity = InfoBarSeverity.Informational, IsOpen = !string.IsNullOrWhiteSpace(d.CatalogNote), IsClosable = false };
+            var largeWarning = new InfoBar { Title = "Large template", Message = $"This import has {imageSeeds.Count:N0} unique images. Downloading may take a moment and can be cancelled at any time.", Severity = InfoBarSeverity.Informational, IsOpen = imageSeeds.Count >= 200, IsClosable = false };
 
             void SetEnabled(bool on) {
-                titleBox.IsEnabled = catBox.IsEnabled = descBox.IsEnabled = layoutCombo.IsEnabled = aspectCombo.IsEnabled = mutedChk.IsEnabled = alsoSaveChk.IsEnabled = includeCoverChk.IsEnabled = on;
+                titleBox.IsEnabled = catBox.IsEnabled = descBox.IsEnabled = layoutCombo.IsEnabled = aspectCombo.IsEnabled = mutedChk.IsEnabled = includeLabelsChk.IsEnabled = preservePlacementsChk.IsEnabled = alsoSaveChk.IsEnabled = includeCoverChk.IsEnabled = on;
                 dlg.IsPrimaryButtonEnabled = dlg.IsSecondaryButtonEnabled = on;
             }
 
-            var form = Ui.Stack(12, header, tierSection, Ui.Stack(6, Ui.Text($"Starter images preview ({showCount} of {d.ImageUrls.Count:N0})", 12, bold: true), thumbPanel),
-                largeWarning, titleBox, Ui.Grid("*,*", colGap: 10, items: [(catBox, 0, 0), (layoutCombo, 0, 1)]), descBox, aspectCombo, Ui.Stack(2, mutedChk, alsoSaveChk, includeCoverChk), progressPanel, errorBar);
+            var form = Ui.Stack(12, header, catalogNoteBar, tierSection, previewSection,
+                largeWarning, titleBox, Ui.Grid("*,*", colGap: 10, items: [(catBox, 0, 0), (layoutCombo, 0, 1)]), descBox, aspectCombo,
+                Ui.Stack(2, mutedChk, includeLabelsChk, preservePlacementsChk, alsoSaveChk, includeCoverChk), progressPanel, errorBar);
             form.Padding = new(0, 0, 8, 0); form.MinWidth = 480;
             dlg.Content = new ScrollViewer { MaxHeight = 560, Content = form };
 
@@ -96,15 +110,25 @@ public static class WebImportDialog {
                     isImporting = true; importCts?.Dispose(); importCts = new();
                     errorBar.IsOpen = false; SetEnabled(false); progressPanel.Visibility = Visibility.Visible; progressBar.Value = 0; statusTxt.Text = "Starting import...";
                     var layout = LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)];
-                    var opts = new WebImportOptions(titleBox.Text, descBox.Text, catBox.Text, layout, selectedAspect, mutedChk.IsChecked == true, includeCoverChk.IsChecked == true, svc.Config.Web.MaxParallelDownloads);
+                    var opts = new WebImportOptions(titleBox.Text, descBox.Text, catBox.Text, layout, selectedAspect,
+                        mutedChk.IsChecked == true, includeCoverChk.IsChecked == true, svc.Config.Web.MaxParallelDownloads,
+                        includeLabelsChk.IsChecked == true, preservePlacementsChk.IsChecked == true);
                     var prog = new Progress<WebImportProgress>(pr => {
                         progressBar.Maximum = Math.Max(1, pr.Total); progressBar.Value = pr.Completed;
                         statusTxt.Text = pr.Failed > 0 ? $"{pr.StatusMessage} ({pr.Failed} failed)" : pr.StatusMessage;
                     });
                     var res = await WebTemplateImporter.ImportTemplateAsync(svc.WebImport, svc.AssetStore, d, opts, prog, importCts.Token);
                     if (!startList || alsoSaveChk.IsChecked == true) await svc.TemplateRepository.SaveAsync(res.Template);
-                    if (startList) { var doc = res.Template.CreateTierList(res.Template.Name); await svc.TierListRepository.SaveAsync(doc); createdListId = doc.Id; }
-                    var msg = res.FailedImageCount > 0 ? $"Imported \"{res.Template.Name}\" with {res.ImportedImageCount}/{d.ImageUrls.Count} image(s) ({res.FailedImageCount} failed)." : $"Imported \"{res.Template.Name}\" with {res.ImportedImageCount} image(s).";
+                    if (startList) {
+                        var doc = res.ImportedDocument ?? res.Template.CreateTierList(res.Template.Name);
+                        await svc.TierListRepository.SaveAsync(doc);
+                        createdListId = doc.Id;
+                    }
+                    var msg = imageSeeds.Count == 0
+                        ? $"Imported \"{res.Template.Name}\" ({res.Template.Tiers.Count} tier(s))."
+                        : res.FailedImageCount > 0
+                            ? $"Imported \"{res.Template.Name}\" with {res.ImportedImageCount}/{effectiveItems.Count} item(s) ({res.FailedImageCount} image(s) failed)."
+                            : $"Imported \"{res.Template.Name}\" with {res.Template.StarterItems.Count} item(s).";
                     svc.Notify(startList ? "List imported" : "Template saved", msg, res.FailedImageCount > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
                 }
                 catch (OperationCanceledException) { svc.Notify("Import cancelled", "Cancelled template import.", InfoBarSeverity.Informational); }

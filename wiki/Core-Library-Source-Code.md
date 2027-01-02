@@ -193,26 +193,26 @@ Implements zero-dependency in-app self-updates from GitHub Releases (`LowComDeno
 ## 4. External Web Import (`WebImport/`)
 
 ### `WebImport/WebImportCore.cs`
+- **Source Registry (`WebSources`):** Defines supported external sources (`WebSourceKind`, `WebSourceDescriptor`: domain, description, home URL, browse URL, search URL template).
 - **Records:**
-  - `WebTemplateDetails`: extracted template metadata, aspect ratio hint, tier definitions, and deduplicated image URLs.
-  - `WebImportOptions`: `TitleOverride`, `DescriptionOverride`, `CategoryOverride`, `Layout`, `AspectRatioOverride`, `UseMutedPalette`, `IncludeCoverIcon`, and `MaxParallelDownloads` (default `10`).
-  - `WebImportProgress` & `WebImportResult`.
+  - `WebItemSeed`, `WebTierPlacement`, `WebPlanePlacement` for optional item labels, text-only items, and filled-list placement preservation.
+  - `WebTemplateDetails`: extracted metadata, `Source`, `SuggestedLayout`, `SuggestedLayoutOptions`, `Items`, `TierPlacements`, `PlanePlacements`, `CatalogNote`, and deduplicated image URLs (`HasPlacements`, `GetEffectiveItems()`).
+  - `WebImportOptions`: overrides plus `UseMutedPalette`, `IncludeCoverIcon`, `MaxParallelDownloads` (default `10`), `IncludeItemLabels`, and `PreservePlacements`.
+  - `WebImportProgress` & `WebImportResult` (including optional `ImportedDocument` when preserving placements).
 - **`WebImportPalettes`**: Default source palette (`SourceDefault`) and `EzMuted` muted tier colors.
 - **`WebTemplateParser`**:
-  - `IsAllowedSourceUri` & `ResolveUrl`: Strict allowed-host HTTPS normalization and raw path-traversal (`/../`, trailing `/..`) rejection before `Uri.TryCreate`.
-  - `TryResolveAddressInput`: Encapsulates blank (home), keyword search, bare-host, and full URL validation for the browser address bar.
-  - `TryExtractSlugFromInput`: Extracts template identifiers from supported URL patterns while rejecting unsafe hosts and paths.
-  - `TryParseCssColorToHex`: Parses `#RGB`, `#RRGGBB`, `rgb(...)`, and opaque `rgba(...)`.
-  - `ParseTemplatesV2Json` & `ParseExtractedPageJson`: Merges extracted page metadata, tiers, API image lists, and DOM image URLs (filtering placeholders and untrusted origins).
-  - `BuildExtractScript(requestId, msgType)`: Builds the WebView2 JavaScript extraction payload.
+  - `TryDetectSource`, `IsAllowedSourceUri`, `IsAllowedImageDownloadUri` (strict host lock for Tier-style sources; public DNS / SSRF-guarded validation for multi-CDN catalog sources), `ResolveUrl`, and `IsImportableUrl`.
+  - `TryResolveAddressInput(input, activeSource, out url)`: Routes blank (home), keyword search, relative paths, bare domains, and cross-source full URLs.
+  - `TryParseCssColorToHex`, `ParseTemplatesV2Json`, `ParseExtractedPageJson`, `BuildExtractScript`: DOM/API extraction helpers for script-extracted pages.
+  - API JSON mappers for structured template and filled user-list payloads (mapping Classic, Pyramid excluding unplaced buckets, Grid, Ranked List, Alignment Chart row/column headers, and Quadrant Chart axes + coordinate conversion).
 - **`WebAdBlocker`**:
   - `IsAllowedNavigation`: Restricts WebView2 top-level navigation to allowed source/challenge hosts, `about:blank`, `data:`, and `blob:`.
-  - `ShouldBlockResource`: First-party allowlist blocking all third-party hosts except required challenge/CDN/font hosts and blocking known first-party tracker paths.
+  - `ShouldBlockResource(rawUrl, pageUrl, isImageResource)`: Source-aware filter combining first-party tracker/ad-boot blocking, known ad/analytics domain blocks, and allowlisted catalog image loading.
   - `CosmeticCss` & `BuildCosmeticInitScript(enabled)`: Injects/toggles a `<style id="ez-adblock">` sheet hiding ad containers and promo rails via `window.__ezSetAdBlock(on)`.
 
 ### `WebImport/WebImportService.cs`
-- **`WebImportClient`**: Uses `HttpOps.CreateClient` (HTTP/2) to download images from supported sources with a 25 MB cap, magic-byte validation via `WebImageHelper.DetectImageExtension`, 1 retry on HTTP `429`/5xx, and a bounded FIFO byte cache (32 entries, ≤ 2 MB per image) so previewed images don't get re-downloaded during import.
-- **`WebTemplateImporter`**: `ImportTemplateAsync` downloads the optional cover icon and starter images inside `AssetStore.RunBatchAsync` using `Parallel.ForEachAsync` with `MaxDegreeOfParallelism = Math.Clamp(options.MaxParallelDownloads, 1, 16)`, reporting progress, tolerating partial failures with warnings, preserving image order, and optionally applying `WebImportPalettes.EzMuted`.
+- **`WebImportClient`**: Uses `HttpOps.CreateClient` (HTTP/2) for SSRF-checked image downloads (25 MB cap, magic-byte validation, 1 retry on HTTP `429`/5xx, bounded 64-entry / ≤ 2 MB FIFO byte cache, conditional `Referer`) and structured API fetching (paginating custom lists with a 500-item cap and capping large search catalogs at 60 popular items with `CatalogNote`).
+- **`WebTemplateImporter`**: `ImportTemplateAsync` deduplicates unique image URLs before running `Parallel.ForEachAsync` (`MaxDegreeOfParallelism = Math.Clamp(options.MaxParallelDownloads, 1, 16)`) inside `AssetStore.RunBatchAsync`, preserves text-only items and per-item labels, copies `SuggestedLayoutOptions`, and builds `ImportedDocument` with exact tier/plane placements when `PreservePlacements` is enabled.
 
 ---
 

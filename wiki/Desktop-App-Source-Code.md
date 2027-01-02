@@ -107,12 +107,13 @@ The visual heart of EzTierList:
 - **Auto-Cropped PNG Export (`SaveAsPngAsync`):** Temporarily resets transform to `1.0 / (0, 0)`, removes clipping, tightly crops `Classic` width and `RankedList` card widths, renders via `RenderTargetBitmap` (downscaling if > `4096 px`), encodes PNG, and restores previous view state in `finally`.
 
 ### `WebBrowserPage.cs` & `WebImportDialog.cs`
-- **`WebBrowserPage`:** Embeds WinUI 3 `WebView2` using a persistent profile in `%LocalAppData%\ez-tierlist\webview2\`:
-  - Navigation toolbar with Back/Forward/Reload/Home/Categories, address/search bar, toggleable **Ad Blocker** shield button showing per-page blocked count, **Import This Template** button, and open-in-external-browser button.
+- **`WebBrowserPage`:** Opens on a native **Start Page** listing supported external sources from `WebSources.All` and lazily initializes WinUI 3 `WebView2` (`%LocalAppData%\ez-tierlist\webview2\`) on first navigation:
+  - Navigation toolbar with Back/Forward/Reload/Home (Start Page), source switcher `ComboBox`, **Browse**, address/search bar, toggleable **Ad Blocker** shield button showing per-page blocked count, context-aware **Import This Template** / **Import This List** button, and open-in-external-browser button.
+  - Tracks SPA route changes via both `SourceChanged` and `HistoryChanged`.
   - Initializes `_adBlockOn` from `config.web.adblock_enabled`; toggling persists back to `config.toml`, removes the previous cosmetic script via `CoreWebView2.RemoveScriptToExecuteOnDocumentCreated`, re-registers the updated init script, updates `window.__ezSetAdBlock`, and reloads.
-  - Intercepts requests via `WebResourceRequested` against `WebAdBlocker.ShouldBlockResource` and restricts navigation via `IsAllowedNavigation`.
-  - Extracts live template data via `ExecuteScriptAsync` + `window.chrome.webview.postMessage` (`WebMessageReceived` verified against `requestId` and allowed source origin), automatically following links from overview pages to the template editor page.
-- **`WebImportDialog`:** Preview dialog showing cover thumbnail, category badge, tier strip (live-previewing muted vs. original source colors), first 16 starter image thumbnails, editable name/category/description/layout/aspect ratio, checkboxes pre-filled from `config.web` (`DefaultUseMutedPalette`, `SaveTemplateOnListImport`, `IncludeCoverIcon`), and cancellable progress bar passing `MaxParallelDownloads` into `WebTemplateImporter.ImportTemplateAsync`.
+  - Passes current page URL and image resource context into `WebAdBlocker.ShouldBlockResource`.
+  - Routes imports to either the structured API fetcher or live WebView2 `postMessage` extraction depending on the detected source.
+- **`WebImportDialog`:** Preview dialog supporting blank templates, structure-only templates, and filled lists (`"Filled list"` badge), displaying `CatalogNote` when a large search catalog is capped, cover thumbnail, category/layout badges, tier strip, up to 16 starter image previews, editable metadata/layout/aspect ratio, checkboxes for muted tier colors, **Include item names as labels**, **Preserve item placements when starting a list**, auto-save template, and cover icon, plus a cancellable parallel import progress bar.
 
 ### `SettingsPage.cs`
 Full two-way parity with `config.toml`, organized across 8 cards:

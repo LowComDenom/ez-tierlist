@@ -44,7 +44,7 @@ internal static class ExampleBundleGenerator
                     case TierListLayout.Classic:
                         doc.Description = "Comprehensive example tier list exercising images, attached files, custom covers, deduplicated assets, categories, aspect ratios, custom thumbnail sizes, empty-label items, notes-as-thumbnail text items, rendered title & subtitle, an empty tier, unranked pool items, and a custom icon.";
                         doc.LayoutOptions.ItemAspectRatio = AspectRatioPreset.Auto;
-                        doc.LayoutOptions.TierAspectRatio = TierAspectRatioPreset.Auto;
+                        doc.LayoutOptions.TierAspectRatio = AspectRatioPreset.Auto;
                         doc.LayoutOptions.ItemSize = 112;
                         doc.LayoutOptions.ShowTitle = true;
                         doc.LayoutOptions.TitleFontSize = 28;
@@ -69,7 +69,7 @@ internal static class ExampleBundleGenerator
                     case TierListLayout.Grid:
                         doc.LayoutOptions.GridColumns = 3;
                         doc.LayoutOptions.ItemAspectRatio = AspectRatioPreset.Landscape;
-                        doc.LayoutOptions.TierAspectRatio = TierAspectRatioPreset.Square;
+                        doc.LayoutOptions.TierAspectRatio = AspectRatioPreset.Square;
                         doc.LayoutOptions.ShowGridTierLabels = true;
                         var firstGridItemId = doc.Tiers.FirstOrDefault()?.ItemIds.FirstOrDefault();
                         if (firstGridItemId.HasValue && firstGridItemId.Value != Guid.Empty && doc.Items.TryGetValue(firstGridItemId.Value, out var gridItem))
@@ -81,7 +81,7 @@ internal static class ExampleBundleGenerator
                         break;
 
                     case TierListLayout.AlignmentChart:
-                        doc.LayoutOptions.TierAspectRatio = TierAspectRatioPreset.Square;
+                        doc.LayoutOptions.TierAspectRatio = AspectRatioPreset.Square;
                         doc.LayoutOptions.ShowGridTierLabels = false;
                         break;
 

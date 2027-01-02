@@ -353,7 +353,7 @@ public sealed class CoreTests : IDisposable
 
         var grid = ex.TierLists.Single(d => d.Layout == TierListLayout.Grid);
         Assert.True(grid.LayoutOptions.ShowGridTierLabels);
-        Assert.Equal((TierAspectRatioPreset.Square, AspectRatioPreset.Landscape), (grid.LayoutOptions.TierAspectRatio, grid.LayoutOptions.ItemAspectRatio));
+        Assert.Equal((AspectRatioPreset.Square, AspectRatioPreset.Landscape), (grid.LayoutOptions.TierAspectRatio, grid.LayoutOptions.ItemAspectRatio));
         Assert.Contains(grid.Items.Values, i => i.CustomSize.HasValue);
 
         var pyramid = ex.TierLists.Single(d => d.Layout == TierListLayout.Pyramid);
@@ -367,7 +367,7 @@ public sealed class CoreTests : IDisposable
         Assert.Contains(ranked.Tiers, t => t.ItemIds.Count == 0);
 
         var align = ex.TierLists.Single(d => d.Layout == TierListLayout.AlignmentChart);
-        Assert.Equal((TierAspectRatioPreset.Square, false, 9), (align.LayoutOptions.TierAspectRatio, align.LayoutOptions.ShowGridTierLabels, align.Tiers.Count));
+        Assert.Equal((AspectRatioPreset.Square, false, 9), (align.LayoutOptions.TierAspectRatio, align.LayoutOptions.ShowGridTierLabels, align.Tiers.Count));
 
         var bracket = ex.TierLists.Single(d => d.Layout == TierListLayout.Bracket);
         Assert.True(bracket.BracketSlots.ContainsKey("r3_s0"));
@@ -420,11 +420,11 @@ public sealed class CoreTests : IDisposable
         Assert.True(ah > aw);
         Assert.Equal((160.0, 80.0), (cw, ch));
         Assert.True(ew / eh <= 2.45);
-        var opts = new LayoutOptions { ItemAspectRatio = (AspectRatioPreset)99, TierAspectRatio = (TierAspectRatioPreset)99, TitleFontSize = 999, TitleStyle = (TitleFontStyle)99 };
+        var opts = new LayoutOptions { ItemAspectRatio = (AspectRatioPreset)99, TierAspectRatio = (AspectRatioPreset)99, TitleFontSize = 999, TitleStyle = (TitleFontStyle)99 };
         opts.Normalize();
-        Assert.Equal((AspectRatioPreset.Auto, TierAspectRatioPreset.Auto, 72, TitleFontStyle.Bold), (opts.ItemAspectRatio, opts.TierAspectRatio, opts.TitleFontSize, opts.TitleStyle));
+        Assert.Equal((AspectRatioPreset.Auto, AspectRatioPreset.Auto, 72, TitleFontStyle.Bold), (opts.ItemAspectRatio, opts.TierAspectRatio, opts.TitleFontSize, opts.TitleStyle));
 
-        doc.LayoutOptions = new() { ItemAspectRatio = AspectRatioPreset.Poster, TierAspectRatio = TierAspectRatioPreset.Portrait, ItemSize = 148, ShowTierLabels = false, ShowAlignmentHeaders = false, ShowBracketRoundHeaders = false, BracketRoundHeaders = ["R1", "", "Final", "Champ"], ShowSpectrumLabels = false, ShowQuadrantLabels = false, ShowTitle = true, TitleFontSize = 32, TitleFontFamily = "Georgia", TitleColorHex = "#E5C07B", TitleStyle = TitleFontStyle.Italic, SubtitleText = "Season 1" };
+        doc.LayoutOptions = new() { ItemAspectRatio = AspectRatioPreset.Poster, TierAspectRatio = AspectRatioPreset.Portrait, ItemSize = 148, ShowTierLabels = false, ShowAlignmentHeaders = false, ShowBracketRoundHeaders = false, BracketRoundHeaders = ["R1", "", "Final", "Champ"], ShowSpectrumLabels = false, ShowQuadrantLabels = false, ShowTitle = true, TitleFontSize = 32, TitleFontFamily = "Georgia", TitleColorHex = "#E5C07B", TitleStyle = TitleFontStyle.Italic, SubtitleText = "Season 1" };
         Assert.Equal(["Semifinals", "Finals", "Champion"], LayoutOptions.GetDefaultBracketRoundHeaders(4));
         Assert.Equal(["Quarterfinals", "Semifinals", "Finals", "Champion"], LayoutOptions.GetDefaultBracketRoundHeaders(8));
         Assert.Equal(5, LayoutOptions.GetDefaultBracketRoundHeaders(16).Count);
@@ -436,7 +436,7 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(260, clampedOpts.ItemSize);
         Assert.True(clampedOpts.ShowTierLabels && clampedOpts.ShowAlignmentHeaders && clampedOpts.ShowBracketRoundHeaders && clampedOpts.ShowSpectrumLabels && clampedOpts.ShowQuadrantLabels);
         var tpl = TierTemplate.FromTierList(doc, "Anime Kit", "desc", false);
-        Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (tpl.Category, tpl.LayoutOptions.ItemAspectRatio, tpl.LayoutOptions.TierAspectRatio, tpl.LayoutOptions.ItemSize));
+        Assert.Equal(("Anime", AspectRatioPreset.Poster, AspectRatioPreset.Portrait, 148), (tpl.Category, tpl.LayoutOptions.ItemAspectRatio, tpl.LayoutOptions.TierAspectRatio, tpl.LayoutOptions.ItemSize));
         Assert.Equal((false, false, false, false, false), (tpl.LayoutOptions.ShowTierLabels, tpl.LayoutOptions.ShowAlignmentHeaders, tpl.LayoutOptions.ShowBracketRoundHeaders, tpl.LayoutOptions.ShowSpectrumLabels, tpl.LayoutOptions.ShowQuadrantLabels));
         Assert.Equal((true, 32, "Georgia", "#E5C07B", TitleFontStyle.Italic, "Season 1"), (tpl.LayoutOptions.ShowTitle, tpl.LayoutOptions.TitleFontSize, tpl.LayoutOptions.TitleFontFamily, tpl.LayoutOptions.TitleColorHex, tpl.LayoutOptions.TitleStyle, tpl.LayoutOptions.SubtitleText));
         var fromTpl = tpl.CreateTierList("My Anime");
@@ -446,7 +446,7 @@ public sealed class CoreTests : IDisposable
         var zip = Path.Combine(_tmp, "ar-cat.zip");
         await new BundleArchiveService(store).ExportTierListAsync(doc, zip);
         var imp = (await new BundleArchiveService(store).ImportBundleAsync(zip)).TierList!;
-        Assert.Equal(("Anime", AspectRatioPreset.Poster, TierAspectRatioPreset.Portrait, 148), (imp.Category, imp.LayoutOptions.ItemAspectRatio, imp.LayoutOptions.TierAspectRatio, imp.LayoutOptions.ItemSize));
+        Assert.Equal(("Anime", AspectRatioPreset.Poster, AspectRatioPreset.Portrait, 148), (imp.Category, imp.LayoutOptions.ItemAspectRatio, imp.LayoutOptions.TierAspectRatio, imp.LayoutOptions.ItemSize));
         Assert.Equal((false, false, false, false, false), (imp.LayoutOptions.ShowTierLabels, imp.LayoutOptions.ShowAlignmentHeaders, imp.LayoutOptions.ShowBracketRoundHeaders, imp.LayoutOptions.ShowSpectrumLabels, imp.LayoutOptions.ShowQuadrantLabels));
         Assert.Equal(["R1", "", "Final", "Champ"], imp.LayoutOptions.BracketRoundHeaders);
         Assert.Equal((true, 32, "Georgia", "#E5C07B", TitleFontStyle.Italic, "Season 1"), (imp.LayoutOptions.ShowTitle, imp.LayoutOptions.TitleFontSize, imp.LayoutOptions.TitleFontFamily, imp.LayoutOptions.TitleColorHex, imp.LayoutOptions.TitleStyle, imp.LayoutOptions.SubtitleText));
@@ -740,5 +740,63 @@ public sealed class CoreTests : IDisposable
         using (var z = ZipFile.Open(slipZip, ZipArchiveMode.Create))
         using (var w = new StreamWriter(z.CreateEntry("../evil.exe").Open())) w.Write("nope");
         Assert.Throws<InvalidDataException>(() => GitHubReleaseUpdater.ExtractAndStageUpdate(slipZip, "slip.zip", currentExe, out _, out _));
+    }
+
+    [Fact]
+    public async Task AssetStoreBatch_RepoCacheInvalidation_AndZipCompressionWorkCorrectly()
+    {
+        // Batch import writes index.json once at batch completion and persists all assets
+        var dataDir = Sub("perf-data");
+        var srcDir = Sub("perf-src");
+        var store = new AssetStore(dataDir);
+        var img1 = Path.Combine(srcDir, "one.png");
+        var img2 = Path.Combine(srcDir, "two.png");
+        var txt = Path.Combine(srcDir, "note.txt");
+        await File.WriteAllBytesAsync(img1, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
+        await File.WriteAllBytesAsync(img2, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 5, 6, 7, 8]);
+        await File.WriteAllTextAsync(txt, new string('A', 2048));
+
+        AssetRecord r1 = null!, r2 = null!, r3 = null!;
+        await store.RunBatchAsync(async () =>
+        {
+            r1 = await store.ImportFileAsync(img1);
+            r2 = await store.ImportFileAsync(img2);
+            r3 = await store.ImportFileAsync(txt);
+        });
+        var reloaded = new AssetStore(dataDir);
+        await reloaded.InitializeAsync();
+        Assert.Equal(3, reloaded.ListAllRecords().Count);
+        Assert.NotNull(reloaded.GetAssetFilePath(r1.Id));
+        Assert.NotNull(reloaded.GetAssetFilePath(r2.Id));
+        Assert.NotNull(reloaded.GetAssetFilePath(r3.Id));
+
+        // ZIP export stores pre-compressed PNGs without wasting deflate CPU while compressing text/manifest
+        var doc = new TierListDocument { Title = "Compression Check", Tiers = [new() { Name = "S" }] };
+        doc.AddItem(new() { Label = "Pic", AssetId = r1.Id }, doc.Tiers[0].Id);
+        doc.AddItem(new() { Label = "Doc", AssetId = r3.Id }, doc.Tiers[0].Id);
+        var zipPath = Path.Combine(_tmp, "comp.zip");
+        await new BundleArchiveService(store).ExportTierListAsync(doc, zipPath);
+        using (var z = ZipFile.OpenRead(zipPath))
+        {
+            var pngEntry = z.Entries.Single(e => e.FullName.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
+            var txtEntry = z.Entries.Single(e => e.FullName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(pngEntry.Length, pngEntry.CompressedLength);
+            Assert.True(txtEntry.CompressedLength < txtEntry.Length);
+        }
+
+        // Repository cache returns cached summaries and invalidates immediately when file changes externally
+        var repo = new TierListRepository(dataDir);
+        await repo.SaveAsync(doc);
+        var s1 = await repo.ListSummariesAsync();
+        Assert.Single(s1);
+        Assert.Equal("Compression Check", s1[0].Title);
+
+        var filePath = Path.Combine(repo.ListsDirectory, $"{doc.Id:D}.json");
+        var json = (await File.ReadAllTextAsync(filePath)).Replace("Compression Check", "Externally Updated Title");
+        await File.WriteAllTextAsync(filePath, json);
+        File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow.AddSeconds(5));
+        var s2 = await repo.ListSummariesAsync();
+        Assert.Single(s2);
+        Assert.Equal("Externally Updated Title", s2[0].Title);
     }
 }

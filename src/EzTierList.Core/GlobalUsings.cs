@@ -7,4 +7,4 @@ global using System.Text;
 global using System.Text.Json;
 global using EzTierList.Core.Models;
 global using EzTierList.Core.Storage;
-global using EzTierList.Core.TierMaker;
+global using EzTierList.Core.WebImport;

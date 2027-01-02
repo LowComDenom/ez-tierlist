@@ -3,7 +3,7 @@ global using EzTierList.App.ViewModels;
 global using EzTierList.App.Views;
 global using EzTierList.Core.Models;
 global using EzTierList.Core.Storage;
-global using EzTierList.Core.TierMaker;
+global using EzTierList.Core.WebImport;
 global using Microsoft.UI.Text;
 global using Microsoft.UI.Xaml;
 global using Microsoft.UI.Xaml.Controls;

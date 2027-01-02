@@ -82,9 +82,9 @@ public sealed class FaqPage : Page {
         Open Templates in the sidebar to start a new list with Use Template, build a custom template from scratch with + New Template, edit/duplicate/export existing templates, or click Restore Built-in to bring back any default templates you removed.
         ### How do I turn an existing tier list into a template?
         Click Save in the editor toolbar and choose Save as Template.... Give it a name, optional description/category, and check Include current items as unranked starter pool if you want future lists made from this template to start with the same items.
-        ### How do I browse and import templates from TierMaker?
-        Open TierMaker in the left sidebar (or click Browse TierMaker on the Templates page) to browse tiermaker.com directly inside the built-in ad-blocked browser (toggle with the shield icon in the toolbar), search by keyword, or paste any tiermaker.com URL.
-        When you open a template page (/create/...), click Import This Template to preview its tiers and starter images, customize the title, layout, aspect ratio, or tier color palette, and either Save as Template or Import & Start List right away.
+        ### How do I browse and import templates and lists from external sources?
+        Open Web in the left sidebar (or click Browse Web on the Templates page) to browse supported external template sources inside the built-in ad-blocked browser (toggle with the shield icon in the toolbar), search by keyword, or paste a supported URL.
+        When you open a template page, click Import This Template to preview its tiers and starter images, customize the title, layout, aspect ratio, or tier color palette, and either Save as Template or Import & Start List right away.
         ## Saving, Exporting & Sharing
         ### How do I save my tier list as a PNG image?
         Click Save in the editor toolbar, choose Save as PNG..., and pick where to save the file.
@@ -94,7 +94,7 @@ public sealed class FaqPage : Page {
         The bundle packs your tier lists, templates, custom icons, and every attached image or file—avoiding duplicate copies automatically. Anyone running ez-tierlist can click Import .zip to load the bundle cleanly without overwriting their existing lists.
         ## Settings & Data Storage
         ### Where are my preferences, lists, and attached files stored?
-        Your app settings (appearance, editor defaults, default tiers, window and unranked pool layout, TierMaker options, delete confirmations, library sorting, and startup behavior) are all available in Settings and saved in a plain-text config.toml file.
+        Your app settings (appearance, editor defaults, default tiers, window and unranked pool layout, web import options, delete confirmations, library sorting, and startup behavior) are all available in Settings and saved in a plain-text config.toml file.
         Your tier lists, templates, and local copies of attached files live in your Data folder. Open Settings to inspect or open either location, reload config.toml after manual edits, or move your Data folder (for example, into a cloud-synced folder).
         ### What does Clean Unused Assets do?
         When you attach a file or image, ez-tierlist stores one deduplicated copy in your Data folder so moving or deleting the original file on your PC won't break your tier list.

@@ -116,7 +116,7 @@ public sealed class AssetVisualService(AssetStore store) {
     }
 }
 
-public sealed class RemoteImageCache(TierMakerClient client, int maxEntries = 200) {
+public sealed class RemoteImageCache(WebImportClient client, int maxEntries = 200) {
     private readonly Dictionary<string, ImageSource> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _order = new();
     private readonly Dictionary<string, Task<ImageSource?>> _inflight = new(StringComparer.OrdinalIgnoreCase);
@@ -156,8 +156,8 @@ public sealed class AppServices {
     public FilePickerService FilePicker { get; } = new(); public ShellLauncherService ShellLauncher { get; } = new();
     public StartMenuShortcutService StartMenuShortcut { get; } = new(); public GitHubReleaseUpdater ReleaseUpdater { get; } = new();
     public GitHubReleaseInfo? AvailableUpdate { get; set; } public AssetVisualService AssetVisuals { get; private set; } = null!;
-    public TierMakerClient TierMaker { get; } = new(); public RemoteImageCache RemoteImages { get; }
-    public AppServices() { RemoteImages = new(TierMaker); }
+    public WebImportClient WebImport { get; } = new(); public RemoteImageCache RemoteImages { get; }
+    public AppServices() { RemoteImages = new(WebImport); }
 
     public event EventHandler? ConfigChanged, ConfigReloaded;
     public event EventHandler<(string Title, string Message, InfoBarSeverity Severity)>? NotificationRequested;

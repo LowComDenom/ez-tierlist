@@ -10,7 +10,7 @@ EzTierList stores all user data locally as TOML and JSON files alongside a conte
 %LocalAppData%\ez-tierlist\
 ├── config.toml                  # Application settings (TOML, snake_case)
 ├── crash.log                    # Unhandled exception log (created on crash)
-├── webview2\                    # Persistent Microsoft Edge WebView2 profile (TierMaker browser)
+├── webview2\                    # Persistent Microsoft Edge WebView2 profile (Web browser)
 └── data\                        # Default data_dir (overridable in config.toml)
     ├── lists\
     │   └── <list-guid>.json     # One TierListDocument JSON file per tier list
@@ -75,7 +75,7 @@ pool_height = 168
 pool_x = -1
 pool_y = -1
 
-[tier_maker]
+[web]
 adblock_enabled = true
 default_use_muted_palette = false
 save_template_on_list_import = false
@@ -122,17 +122,17 @@ color = "#E59A6B"
 | `window.pool_height` | `112`–`1600` px | `168` (clamped) |
 | `window.pool_x` | `-1` (auto) or `0`–`7680` px | `-1` (clamped) |
 | `window.pool_y` | `-1` (auto) or `0`–`4320` px | `-1` (clamped) |
-| `tier_maker.adblock_enabled` | `bool` | `true` |
-| `tier_maker.default_use_muted_palette` | `bool` | `false` |
-| `tier_maker.save_template_on_list_import` | `bool` | `false` |
-| `tier_maker.include_cover_icon` | `bool` | `true` |
-| `tier_maker.max_parallel_downloads` | `1`–`16` | `10` (clamped) |
+| `web.adblock_enabled` | `bool` | `true` |
+| `web.default_use_muted_palette` | `bool` | `false` |
+| `web.save_template_on_list_import` | `bool` | `false` |
+| `web.include_cover_icon` | `bool` | `true` |
+| `web.max_parallel_downloads` | `1`–`16` | `10` (clamped) |
 | `default_tiers` | Entries with non-empty `name`; missing `color` defaults to `"#8A8F98"` | 6-tier S–F preset if empty |
 
 > **Notes:** Interactive window resizing does **not** write to `window.width` / `window.height`; update startup dimensions in **Settings** (or via **Use Current Size**) or by editing `config.toml` directly. Clicking **Reset All Settings** restores defaults while preserving `general.data_dir`.
 
 ### Safe Parse Fallback & Legacy Compatibility
-- Older `config.toml` files missing `[editor]`, `[tier_maker]`, or newer keys load cleanly with `IsFallback = false`, automatically populating defaults.
+- Older `config.toml` files missing `[editor]`, `[web]`, or newer keys load cleanly with `IsFallback = false`, automatically populating defaults. Unknown legacy tables are ignored harmlessly.
 - If `config.toml` has invalid TOML syntax, `TomlConfigService.Load()` returns `IsFallback = true` with defaults and **never overwrites your broken file**; `AppServices.SaveConfig()` becomes a no-op until the file is fixed and reloaded (or `data_dir` / **Reset All Settings** is explicitly applied).
 
 ---
@@ -199,7 +199,7 @@ Managed by `AssetStore` (`src/EzTierList.Core/Storage/AssetStore.cs`):
 
 - Every imported file is streamed to a temporary file while incrementally computing its **SHA-256 hash**.
 - Stored at `assets/<sha256><normalizedExt>` (e.g., `assets/242aa252...88bc.png`); identical bytes resolve to the same `AssetRecord.Id`.
-- `RunBatchAsync` defers `index.json` writes until the batch completes (including cancellation), speeding up multi-file and TierMaker imports.
+- `RunBatchAsync` defers `index.json` writes until the batch completes (including cancellation), speeding up multi-file and web imports.
 - `AssetClassifier` marks `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.gif`, and `.ico` as `AssetKind.Image`; all other extensions are classified as `AssetKind.File`.
 - Metadata is persisted in `assets/index.json` (array of `AssetRecord`: `id`, `originalFileName`, `extension`, `kind`, `sizeBytes`, `storedFileName`, `addedAtUtc`).
 - **Orphan & Targeted Cleanup:**

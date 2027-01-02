@@ -8,7 +8,7 @@
 - local persistence
 - archive bundling
 - web image parsing
-- TierMaker parsing, ad blocking, and parallel importing
+- external web template parsing, ad blocking, and parallel importing
 - self-update mechanics
 - Windows shell shortcut integration
 
@@ -23,7 +23,7 @@ Its only external NuGet dependency is `Tomlyn` (`2.11.6`).
 | `EzTierList.Core.Models` | `Models.cs`, `TierListDocument.cs`, `TierTemplate.cs` | Domain entities, enums, layout math, document mutations, layout switching, library filtering/sorting |
 | `EzTierList.Core.Config` | `TomlConfig.cs` | `AppConfig` schema (6 sections + enum helpers), normalization, TOML serialization/deserialization, non-destructive fallback |
 | `EzTierList.Core.Storage` | `AssetStore.cs`, `Repositories.cs`, `BundleArchiveService.cs`, `StorageHelpers.cs`, `WebImageHelper.cs`, `GitHubReleaseUpdater.cs`, `StartMenuShortcutService.cs` | Atomic JSON/text I/O, HTTP/2 helper, SHA-256 asset store, list/template repos, `.zip` bundles, browser image fetch, GitHub updater, Start Menu `.lnk` |
-| `EzTierList.Core.TierMaker` | `TierMakerCore.cs`, `TierMakerService.cs` | TierMaker URL/slug validation, DOM/`templates-v2` extraction parser, allowlist ad blocker, HTTP/2 image downloader with byte cache, parallel importer |
+| `EzTierList.Core.WebImport` | `WebImportCore.cs`, `WebImportService.cs` | External source URL/slug validation, live page extraction parser, allowlist ad blocker, HTTP/2 image downloader with byte cache, parallel importer |
 
 ---
 
@@ -128,7 +128,7 @@ Represents reusable blueprints with optional starter item pools:
   - `AppearanceConfig` (`[appearance]`): `Theme`, `TileSize`, `ShowItemLabels`, `TierLabelWidth`.
   - `EditorConfig` (`[editor]`): `DefaultLayout`, `DefaultAspectRatio`, `ShowTierLabelsByDefault`, `ShowTitleByDefault`, `DefaultZoomPercent`, `UndoHistoryDepth`, `AutosaveDelayMs`.
   - `WindowConfig` (`[window]`): `Width`, `Height`, `SidebarExpanded`, `PoolDock`, `PoolWidth`, `PoolHeight`, `PoolX`, `PoolY`.
-  - `TierMakerConfig` (`[tier_maker]`): `AdblockEnabled`, `DefaultUseMutedPalette`, `SaveTemplateOnListImport`, `IncludeCoverIcon`, `MaxParallelDownloads`.
+  - `WebConfig` (`[web]`): `AdblockEnabled`, `DefaultUseMutedPalette`, `SaveTemplateOnListImport`, `IncludeCoverIcon`, `MaxParallelDownloads`.
   - `List<TierDefinition>` (`[[default_tiers]]`): default Classic tier rows.
 - **Enum conversion helpers** keep string values normalized and symmetric:
   - `GetTileSizeEnum` / `SetTileSizeEnum`
@@ -190,28 +190,29 @@ Implements zero-dependency in-app self-updates from GitHub Releases (`LowComDeno
 
 ---
 
-## 4. TierMaker Integration (`TierMaker/`)
+## 4. External Web Import (`WebImport/`)
 
-### `TierMaker/TierMakerCore.cs`
+### `WebImport/WebImportCore.cs`
 - **Records:**
-  - `TierMakerTemplateDetails`: extracted template metadata, aspect ratio hint, tier definitions, and deduplicated image URLs.
-  - `TierMakerImportOptions`: `TitleOverride`, `DescriptionOverride`, `CategoryOverride`, `Layout`, `AspectRatioOverride`, `UseMutedPalette`, `IncludeCoverIcon`, and `MaxParallelDownloads` (default `10`).
-  - `TierMakerImportProgress` & `TierMakerImportResult`.
-- **`TierMakerPalettes`**: Official `TierMaker` bright colors and `EzMuted` muted tier colors.
-- **`TierMakerParser`**:
-  - `IsAllowedTierMakerUri` & `ResolveUrl`: Strict `tiermaker.com` / `*.tiermaker.com` HTTPS normalization and raw path-traversal (`/../`, trailing `/..`) rejection before `Uri.TryCreate`.
-  - `TryExtractSlugFromInput`: Supports `/create/<slug>` and `/categories/<cat>/<slug>` URLs while rejecting unsafe hosts and slugs.
+  - `WebTemplateDetails`: extracted template metadata, aspect ratio hint, tier definitions, and deduplicated image URLs.
+  - `WebImportOptions`: `TitleOverride`, `DescriptionOverride`, `CategoryOverride`, `Layout`, `AspectRatioOverride`, `UseMutedPalette`, `IncludeCoverIcon`, and `MaxParallelDownloads` (default `10`).
+  - `WebImportProgress` & `WebImportResult`.
+- **`WebImportPalettes`**: Default source palette (`SourceDefault`) and `EzMuted` muted tier colors.
+- **`WebTemplateParser`**:
+  - `IsAllowedSourceUri` & `ResolveUrl`: Strict allowed-host HTTPS normalization and raw path-traversal (`/../`, trailing `/..`) rejection before `Uri.TryCreate`.
+  - `TryResolveAddressInput`: Encapsulates blank (home), keyword search, bare-host, and full URL validation for the browser address bar.
+  - `TryExtractSlugFromInput`: Extracts template identifiers from supported URL patterns while rejecting unsafe hosts and paths.
   - `TryParseCssColorToHex`: Parses `#RGB`, `#RRGGBB`, `rgb(...)`, and opaque `rgba(...)`.
-  - `ParseTemplatesV2Json`: Handles both string-array and object-array (`{ src }`) formats from `/api/?type=templates-v2`.
-  - `ParseExtractedPageJson`: Merges extracted page metadata, tiers, `templates-v2` API results, and DOM image URLs (filtering placeholders and untrusted origins).
-- **`TierMakerAdBlocker`**:
-  - `IsAllowedNavigation`: Restricts WebView2 top-level navigation to `tiermaker.com`, `cloudflare.com`, `about:blank`, `data:`, and `blob:`.
-  - `ShouldBlockResource`: First-party allowlist blocking all third-party hosts except required Cloudflare/CDN/font hosts (`cloudflare.com`, `cdn.jsdelivr.net`, `fonts.googleapis.com`, `fonts.gstatic.com`, `ajax.googleapis.com`, `code.jquery.com`, `unpkg.com`) and blocking known first-party tracker paths (`/includes/tracker.php`, `/smartbanner`).
-  - `CosmeticCss` & `BuildCosmeticInitScript(enabled)`: Injects/toggles a `<style id="ez-adblock">` sheet hiding ad rails, anchors, banners, and promo containers via `window.__ezSetAdBlock(on)`.
+  - `ParseTemplatesV2Json` & `ParseExtractedPageJson`: Merges extracted page metadata, tiers, API image lists, and DOM image URLs (filtering placeholders and untrusted origins).
+  - `BuildExtractScript(requestId, msgType)`: Builds the WebView2 JavaScript extraction payload.
+- **`WebAdBlocker`**:
+  - `IsAllowedNavigation`: Restricts WebView2 top-level navigation to allowed source/challenge hosts, `about:blank`, `data:`, and `blob:`.
+  - `ShouldBlockResource`: First-party allowlist blocking all third-party hosts except required challenge/CDN/font hosts and blocking known first-party tracker paths.
+  - `CosmeticCss` & `BuildCosmeticInitScript(enabled)`: Injects/toggles a `<style id="ez-adblock">` sheet hiding ad containers and promo rails via `window.__ezSetAdBlock(on)`.
 
-### `TierMaker/TierMakerService.cs`
-- **`TierMakerClient`**: Uses `HttpOps.CreateClient` (HTTP/2) to download images from `tiermaker.com` with a 25 MB cap, magic-byte validation via `WebImageHelper.DetectImageExtension`, 1 retry on HTTP `429`/5xx, and a bounded FIFO byte cache (32 entries, ≤ 2 MB per image) so previewed images don't get re-downloaded during import.
-- **`TierMakerImporter`**: `ImportTemplateAsync` downloads the optional cover icon and starter images inside `AssetStore.RunBatchAsync` using `Parallel.ForEachAsync` with `MaxDegreeOfParallelism = Math.Clamp(options.MaxParallelDownloads, 1, 16)`, reporting progress, tolerating partial failures with warnings, preserving image order, and optionally applying `TierMakerPalettes.EzMuted`.
+### `WebImport/WebImportService.cs`
+- **`WebImportClient`**: Uses `HttpOps.CreateClient` (HTTP/2) to download images from supported sources with a 25 MB cap, magic-byte validation via `WebImageHelper.DetectImageExtension`, 1 retry on HTTP `429`/5xx, and a bounded FIFO byte cache (32 entries, ≤ 2 MB per image) so previewed images don't get re-downloaded during import.
+- **`WebTemplateImporter`**: `ImportTemplateAsync` downloads the optional cover icon and starter images inside `AssetStore.RunBatchAsync` using `Parallel.ForEachAsync` with `MaxDegreeOfParallelism = Math.Clamp(options.MaxParallelDownloads, 1, 16)`, reporting progress, tolerating partial failures with warnings, preserving image order, and optionally applying `WebImportPalettes.EzMuted`.
 
 ---
 

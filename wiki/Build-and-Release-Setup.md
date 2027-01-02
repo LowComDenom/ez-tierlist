@@ -9,7 +9,7 @@ This page documents prerequisites, NuGet dependencies, MSBuild/WinUI 3 single-fi
 - **Operating System:** Windows 10 (version 2004 / build `10.0.19041.0` or later) or Windows 11, **x64**
 - **.NET SDK:** **.NET 10 SDK** (`10.0.x` or newer)
 - **Windows SDK:** `10.0.26100.0` (bundled with .NET 10 Windows workloads / Visual Studio 2022+ Windows Desktop workload)
-- **Microsoft Edge WebView2 Runtime:** Built into Windows 11 (required for the in-app **TierMaker** browser)
+- **Microsoft Edge WebView2 Runtime:** Built into Windows 11 (required for the in-app **Web** browser)
 - **Optional:** Visual Studio 2022 (17.12+) or VS Code with C# Dev Kit
 
 ---

@@ -1,6 +1,6 @@
-namespace EzTierList.Core.TierMaker;
+namespace EzTierList.Core.WebImport;
 
-public sealed class TierMakerClient(HttpClient httpClient) {
+public sealed class WebImportClient(HttpClient httpClient) {
     private const long MaxImageBytes = 25 * 1024 * 1024, MaxCachedImageBytes = 2 * 1024 * 1024;
     private const int MaxByteCacheEntries = 32;
     private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -9,14 +9,14 @@ public sealed class TierMakerClient(HttpClient httpClient) {
     private readonly ConcurrentDictionary<string, (byte[] Bytes, string FileName)> _byteCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<string> _byteOrder = new();
 
-    public TierMakerClient() : this(HttpOps.CreateClient(TimeSpan.FromSeconds(25), UserAgent, "image/webp,image/png,image/jpeg,image/gif,image/*,*/*;q=0.8")) { }
+    public WebImportClient() : this(HttpOps.CreateClient(TimeSpan.FromSeconds(25), UserAgent, "image/webp,image/png,image/jpeg,image/gif,image/*,*/*;q=0.8")) { }
 
     public async Task<(byte[] Bytes, string FileName)?> DownloadImageAsync(string imageUrl, string? refererUrl = null, bool cacheBytes = false, CancellationToken ct = default) {
-        if (TierMakerParser.ResolveUrl(imageUrl) is not { } resolved || !Uri.TryCreate(resolved, UriKind.Absolute, out var uri) || !TierMakerParser.IsAllowedTierMakerUri(uri))
+        if (WebTemplateParser.ResolveUrl(imageUrl) is not { } resolved || !Uri.TryCreate(resolved, UriKind.Absolute, out var uri) || !WebTemplateParser.IsAllowedSourceUri(uri))
             return null;
         if (_byteCache.TryGetValue(resolved, out var cached)) return cached;
 
-        var referer = TierMakerParser.ResolveUrl(refererUrl) ?? $"{TierMakerParser.BaseUrl}/";
+        var referer = WebTemplateParser.ResolveUrl(refererUrl) ?? WebTemplateParser.HomeUrl;
         for (var attempt = 0; attempt < 2; attempt++) {
             ct.ThrowIfCancellationRequested();
             try {
@@ -46,17 +46,17 @@ public sealed class TierMakerClient(HttpClient httpClient) {
     }
 }
 
-public static class TierMakerImporter {
-    public static async Task<TierMakerImportResult> ImportTemplateAsync(
-        TierMakerClient client, AssetStore assetStore, TierMakerTemplateDetails details,
-        TierMakerImportOptions? options = null, IProgress<TierMakerImportProgress>? progress = null, CancellationToken ct = default) {
+public static class WebTemplateImporter {
+    public static async Task<WebImportResult> ImportTemplateAsync(
+        WebImportClient client, AssetStore assetStore, WebTemplateDetails details,
+        WebImportOptions? options = null, IProgress<WebImportProgress>? progress = null, CancellationToken ct = default) {
         ArgumentNullException.ThrowIfNull(client); ArgumentNullException.ThrowIfNull(assetStore); ArgumentNullException.ThrowIfNull(details);
         options ??= new();
         var (total, imported, warnings) = (details.ImageUrls.Count, new AssetRecord?[details.ImageUrls.Count], new ConcurrentBag<string>());
         int completed = 0, failed = 0; string? coverId = null;
 
         await assetStore.RunBatchAsync(async () => {
-            if (options.IncludeCoverIcon && !TierMakerParser.IsPlaceholderThumbnail(details.CoverImageUrl)) {
+            if (options.IncludeCoverIcon && !WebTemplateParser.IsPlaceholderThumbnail(details.CoverImageUrl)) {
                 progress?.Report(new(0, total, 0, "Downloading cover image..."));
                 if (await client.DownloadImageAsync(details.CoverImageUrl!, details.TemplateUrl, ct: ct) is { } cov) {
                     using var ms = new MemoryStream(cov.Bytes, false);
@@ -80,13 +80,13 @@ public static class TierMakerImporter {
 
         List<TierItem> items = new(total);
         foreach (var rec in imported)
-            if (rec is not null) items.Add(new() { Label = "", AssetId = rec.Id, AccentColor = TierMakerPalettes.EzMuted[items.Count % TierMakerPalettes.EzMuted.Length] });
-        if (total > 0 && items.Count == 0) throw new InvalidOperationException("Could not download any images from this TierMaker template.");
+            if (rec is not null) items.Add(new() { Label = "", AssetId = rec.Id, AccentColor = WebImportPalettes.EzMuted[items.Count % WebImportPalettes.EzMuted.Length] });
+        if (total > 0 && items.Count == 0) throw new InvalidOperationException("Could not download any images from this template.");
         if (coverId is null && options.IncludeCoverIcon && items.Count > 0) coverId = items[0].AssetId;
 
         var srcTiers = details.Tiers.Count > 0 ? details.Tiers : TierListDocument.CreateDefaultTierDefinitions(TierListLayout.Classic);
         var tiers = LayoutMetadata.UsesTierRows(options.Layout)
-            ? srcTiers.Select((t, i) => new TierDefinition { Name = t.Name, Color = options.UseMutedPalette ? TierMakerPalettes.EzMuted[i % TierMakerPalettes.EzMuted.Length] : t.Color }).ToList()
+            ? srcTiers.Select((t, i) => new TierDefinition { Name = t.Name, Color = options.UseMutedPalette ? WebImportPalettes.EzMuted[i % WebImportPalettes.EzMuted.Length] : t.Color }).ToList()
             : options.Layout == TierListLayout.AlignmentChart ? TierListDocument.CreateDefaultTierDefinitions(TierListLayout.AlignmentChart) : [];
 
         var now = DateTimeOffset.UtcNow;

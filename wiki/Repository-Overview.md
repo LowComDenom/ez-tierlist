@@ -37,9 +37,9 @@ ez-tierlist/
 │   │   │   ├── StartMenuShortcutService.cs  # Windows COM IShellLinkW Start Menu .lnk management
 │   │   │   ├── StorageHelpers.cs            # JsonDefaults, FileOps (atomic writes/path guards), HttpOps (HTTP/2 client)
 │   │   │   └── WebImageHelper.cs            # Browser drag/drop HTML/srcset/data-URI parser & image downloader
-│   │   └── TierMaker/
-│   │       ├── TierMakerCore.cs             # TierMakerParser, TierMakerAdBlocker, TierMakerPalettes, records
-│   │       └── TierMakerService.cs          # TierMakerClient (HTTP/2 + byte cache) & TierMakerImporter (parallel import)
+│   │   └── WebImport/
+│   │       ├── WebImportCore.cs             # WebTemplateParser, WebAdBlocker, WebImportPalettes, records
+│   │       └── WebImportService.cs          # WebImportClient (HTTP/2 + byte cache) & WebTemplateImporter (parallel import)
 │   └── EzTierList.App/                      # Unpackaged WinUI 3 desktop application (.NET 10 Windows)
 │       ├── EzTierList.App.csproj            # Single-file self-contained WinUI 3 project + custom .xbf target
 │       ├── GlobalUsings.cs
@@ -60,8 +60,8 @@ ez-tierlist/
 │           ├── MainWindow.xaml(.cs)         # Mica shell, custom titlebar, NavigationView, InfoBar, window sizing
 │           ├── ListsWorkspacePage.cs        # All Lists card grid + active TierListEditorControl host
 │           ├── TemplatesPage.cs             # Templates card grid, search/filter/sort, batch & delete-with-assets
-│           ├── TierMakerBrowserPage.cs      # Embedded WebView2 browser, allowlist ad blocker, DOM/API extraction
-│           ├── TierMakerImportDialog.cs     # Template preview, palette/layout options, parallel import progress dialog
+│           ├── WebBrowserPage.cs            # Embedded WebView2 browser, allowlist ad blocker, live page extraction
+│           ├── WebImportDialog.cs           # Template preview, palette/layout options, parallel import progress dialog
 │           ├── SettingsPage.cs              # Full-parity Settings UI across 8 cards (incl. inline Default Tiers editor)
 │           ├── FaqPage.cs                   # Searchable F.A.Q. accordions and Controls & Shortcuts reference
 │           ├── TierListEditorControl.cs     # Header, toolbar, zoom/focus/tier-select bars, movable/resizable pool
@@ -73,7 +73,7 @@ ez-tierlist/
     └── EzTierList.Core.Tests/               # xUnit unit test project targeting net10.0
         ├── EzTierList.Core.Tests.csproj
         ├── CoreTests.cs                     # 22 xUnit test methods (27 cases) covering Core models/storage/config
-        ├── TierMakerTests.cs                # 9 xUnit test methods (46 cases) covering parser, ad blocker & importer
+        ├── WebImportTests.cs                # 10 xUnit test methods (47 cases) covering parser, ad blocker & importer
         └── ExampleBundleGenerator.cs        # Utility invoked via REGEN_EXAMPLE_BUNDLE=1 to update example-tierlist-export.zip
 ```
 
@@ -98,16 +98,16 @@ Notice how platform configurations are mapped in the solution file:
 ## Architectural Design
 
 ### 1. Strict Core / UI Separation
-All domain logic, layout conversion math, file persistence, TOML config management, SHA-256 asset storage, `.zip` archiving, browser image downloading, TierMaker parsing/ad-blocking/importing, Start Menu COM interop, and GitHub release updating live in **`EzTierList.Core`**.
+All domain logic, layout conversion math, file persistence, TOML config management, SHA-256 asset storage, `.zip` archiving, browser image downloading, external web import/ad-blocking, Start Menu COM interop, and GitHub release updating live in **`EzTierList.Core`**.
 
-Because `EzTierList.Core` targets plain `net10.0` with **zero WinUI / WinRT references**, the entire business logic layer can be unit-tested quickly via standard `dotnet test` (73 test cases) without spinning up a WinUI dispatcher or MSIX package.
+Because `EzTierList.Core` targets plain `net10.0` with **zero WinUI / WinRT references**, the entire business logic layer can be unit-tested quickly via standard `dotnet test` (74 test cases) without spinning up a WinUI dispatcher or MSIX package.
 
 ### 2. Service Hub (`AppServices`)
 `EzTierList.App` uses a lightweight, static root service container (`App.Services`, an instance of `AppServices`) instead of a heavy DI container. It owns:
 - `TomlConfigService`, the active `AppConfig`, `AppVersion`, and `ResetConfigToDefaults()`
 - Storage singletons (`AssetStore`, `TierListRepository`, `TemplateRepository`, `BundleArchiveService`) that hot-swap cleanly whenever `data_dir` changes
 - `GetReferencedAssetBreakdownAsync()` returning `(ListRefs, TemplateRefs, AllRefs)` for asset diagnostics and orphan cleanup
-- TierMaker helpers (`TierMakerClient` and `RemoteImageCache`)
+- External web import helpers (`WebImportClient` and `RemoteImageCache`)
 - UI integration helpers (`FilePickerService`, `ShellLauncherService`, `StartMenuShortcutService`, `GitHubReleaseUpdater`, `AssetVisualService`)
 - Application-wide events (`ConfigChanged`, `ConfigReloaded`, `NotificationRequested`, `FocusModeChanged`)
 
@@ -145,7 +145,7 @@ When running on Windows, EzTierList reads and writes the following locations:
 | Purpose | Default Path | Notes |
 | :--- | :--- | :--- |
 | **Configuration** | `%LocalAppData%\ez-tierlist\config.toml` | Created with defaults on first launch; never overwritten if a parse error occurs. |
-| **WebView2 Profile** | `%LocalAppData%\ez-tierlist\webview2\` | Persistent browser profile used by the in-app **TierMaker** tab. |
+| **WebView2 Profile** | `%LocalAppData%\ez-tierlist\webview2\` | Persistent browser profile used by the in-app **Web** tab. |
 | **Crash Log** | `%LocalAppData%\ez-tierlist\crash.log` | Appends unhandled XAML, `AppDomain`, and unobserved `Task` exceptions with timestamps and HRESULTs. |
 | **Data Directory** | `%LocalAppData%\ez-tierlist\data\` | Configurable via `general.data_dir` in `config.toml` (supports environment variables like `%OneDrive%\ez-tierlist`). |
 | **Tier Lists** | `<data_dir>\lists\<guid>.json` | One pretty-printed camelCase JSON file per tier list. |

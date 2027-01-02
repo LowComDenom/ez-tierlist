@@ -1,13 +1,13 @@
 namespace EzTierList.App.Views;
 
-public static class TierMakerImportDialog {
+public static class WebImportDialog {
     private const int PreviewLimit = 16;
 
-    public static async Task ShowPreviewAndImportAsync(XamlRoot root, AppServices svc, TierMakerTemplateDetails d) {
+    public static async Task ShowPreviewAndImportAsync(XamlRoot root, AppServices svc, WebTemplateDetails d) {
         ArgumentNullException.ThrowIfNull(d);
         var openListId = await Dialogs.RunExclusiveAsync<Guid?>(async () => {
             var dlg = new ContentDialog {
-                Title = "Import TierMaker Template", PrimaryButtonText = "Import & Start List", SecondaryButtonText = "Save as Template",
+                Title = "Import Web Template", PrimaryButtonText = "Import & Start List", SecondaryButtonText = "Save as Template",
                 CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, XamlRoot = root
             };
             svc.ApplyTheme(dlg);
@@ -18,13 +18,13 @@ public static class TierMakerImportDialog {
             void SafeCancel(CancellationTokenSource? cts) { try { cts?.Cancel(); } catch (ObjectDisposedException) { } }
 
             var (coverImg, coverPh) = (new Image { Stretch = Stretch.UniformToFill }, Ui.Icon("\uE8F1", 22).Align(HorizontalAlignment.Center, VerticalAlignment.Center, opacity: 0.45));
-            var coverUrl = !TierMakerParser.IsPlaceholderThumbnail(d.CoverImageUrl) ? d.CoverImageUrl : d.ImageUrls.FirstOrDefault();
-            if (!TierMakerParser.IsPlaceholderThumbnail(coverUrl)) _ = LoadThumbAsync(svc, coverUrl, 160, d.TemplateUrl, coverImg, coverPh, previewCts.Token);
+            var coverUrl = !WebTemplateParser.IsPlaceholderThumbnail(d.CoverImageUrl) ? d.CoverImageUrl : d.ImageUrls.FirstOrDefault();
+            if (!WebTemplateParser.IsPlaceholderThumbnail(coverUrl)) _ = LoadThumbAsync(svc, coverUrl, 160, d.TemplateUrl, coverImg, coverPh, previewCts.Token);
 
             var badges = Ui.HStack(6);
             if (!string.IsNullOrWhiteSpace(d.CategoryName)) badges.Children.Add(Ui.Border(Ui.Text(d.CategoryName, 11, opacity: 0.8), "EzSmallBadgeBorderStyle", new(6, 2, 6, 2)));
             badges.Children.Add(Ui.Text($"{d.ImageUrls.Count:N0} image(s) · {d.Tiers.Count} tier(s)", 12, opacity: 0.68).Align(v: VerticalAlignment.Center));
-            var openLink = new HyperlinkButton { Content = "Open on TierMaker", Padding = new(0, 2, 0, 2), FontSize = 12 };
+            var openLink = new HyperlinkButton { Content = "Open source page", Padding = new(0, 2, 0, 2), FontSize = 12 };
             if (Uri.TryCreate(d.TemplateUrl, UriKind.Absolute, out var tplUri)) openLink.NavigateUri = tplUri;
             var header = Ui.Grid("Auto,*", colGap: 12, items: [
                 (Ui.Border(new Grid { Children = { coverPh, coverImg } }, "EzSecondaryCardBorderStyle", radius: 8, w: 68, h: 68), 0, 0),
@@ -40,14 +40,14 @@ public static class TierMakerImportDialog {
                 tierStrip.Children.Clear();
                 var src = d.Tiers.Count > 0 ? d.Tiers : TierListDocument.CreateDefaultTierDefinitions(TierListLayout.Classic);
                 for (var i = 0; i < src.Count; i++) {
-                    var hex = muted ? TierMakerPalettes.EzMuted[i % TierMakerPalettes.EzMuted.Length] : src[i].Color;
+                    var hex = muted ? WebImportPalettes.EzMuted[i % WebImportPalettes.EzMuted.Length] : src[i].Color;
                     var lbl = Ui.Text(string.IsNullOrWhiteSpace(src[i].Name) ? " " : src[i].Name, 11, bold: true, center: true).Align(HorizontalAlignment.Center, VerticalAlignment.Center);
                     lbl.Foreground = ColorHelperEx.GetContrastBrush(hex);
                     var chip = Ui.Border(lbl, pad: new(8, 2, 8, 2), radius: 4, bg: ColorHelperEx.ToBrush(hex), h: 24); chip.MinWidth = 32;
                     tierStrip.Children.Add(chip);
                 }
             }
-            var defMuted = svc.Config.TierMaker.DefaultUseMutedPalette;
+            var defMuted = svc.Config.Web.DefaultUseMutedPalette;
             RebuildTiers(defMuted);
 
             var thumbPanel = new EzWrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
@@ -71,8 +71,8 @@ public static class TierMakerImportDialog {
             var aspectCombo = Ui.Combo("Item thumbnail aspect ratio", LayoutMetadata.AspectRatios, d.SuggestedAspectRatio, LayoutMetadata.GetAspectRatioLabel, p => selectedAspect = p);
             var mutedChk = new CheckBox { Content = "Use EzTierList muted tier colors", IsChecked = defMuted };
             mutedChk.Checked += (_, _) => RebuildTiers(true); mutedChk.Unchecked += (_, _) => RebuildTiers(false);
-            var alsoSaveChk = new CheckBox { Content = "Also save to My Templates when starting a list", IsChecked = svc.Config.TierMaker.SaveTemplateOnListImport };
-            var includeCoverChk = new CheckBox { Content = "Use cover image as list icon", IsChecked = svc.Config.TierMaker.IncludeCoverIcon };
+            var alsoSaveChk = new CheckBox { Content = "Also save to My Templates when starting a list", IsChecked = svc.Config.Web.SaveTemplateOnListImport };
+            var includeCoverChk = new CheckBox { Content = "Use cover image as list icon", IsChecked = svc.Config.Web.IncludeCoverIcon };
 
             var progressBar = new ProgressBar { Minimum = 0, Maximum = Math.Max(1, d.ImageUrls.Count) };
             var statusTxt = Ui.Text("", 12, opacity: 0.78);
@@ -96,18 +96,18 @@ public static class TierMakerImportDialog {
                     isImporting = true; importCts?.Dispose(); importCts = new();
                     errorBar.IsOpen = false; SetEnabled(false); progressPanel.Visibility = Visibility.Visible; progressBar.Value = 0; statusTxt.Text = "Starting import...";
                     var layout = LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)];
-                    var opts = new TierMakerImportOptions(titleBox.Text, descBox.Text, catBox.Text, layout, selectedAspect, mutedChk.IsChecked == true, includeCoverChk.IsChecked == true, svc.Config.TierMaker.MaxParallelDownloads);
-                    var prog = new Progress<TierMakerImportProgress>(pr => {
+                    var opts = new WebImportOptions(titleBox.Text, descBox.Text, catBox.Text, layout, selectedAspect, mutedChk.IsChecked == true, includeCoverChk.IsChecked == true, svc.Config.Web.MaxParallelDownloads);
+                    var prog = new Progress<WebImportProgress>(pr => {
                         progressBar.Maximum = Math.Max(1, pr.Total); progressBar.Value = pr.Completed;
                         statusTxt.Text = pr.Failed > 0 ? $"{pr.StatusMessage} ({pr.Failed} failed)" : pr.StatusMessage;
                     });
-                    var res = await TierMakerImporter.ImportTemplateAsync(svc.TierMaker, svc.AssetStore, d, opts, prog, importCts.Token);
+                    var res = await WebTemplateImporter.ImportTemplateAsync(svc.WebImport, svc.AssetStore, d, opts, prog, importCts.Token);
                     if (!startList || alsoSaveChk.IsChecked == true) await svc.TemplateRepository.SaveAsync(res.Template);
                     if (startList) { var doc = res.Template.CreateTierList(res.Template.Name); await svc.TierListRepository.SaveAsync(doc); createdListId = doc.Id; }
                     var msg = res.FailedImageCount > 0 ? $"Imported \"{res.Template.Name}\" with {res.ImportedImageCount}/{d.ImageUrls.Count} image(s) ({res.FailedImageCount} failed)." : $"Imported \"{res.Template.Name}\" with {res.ImportedImageCount} image(s).";
-                    svc.Notify(startList ? "TierMaker list imported" : "TierMaker template saved", msg, res.FailedImageCount > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
+                    svc.Notify(startList ? "List imported" : "Template saved", msg, res.FailedImageCount > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
                 }
-                catch (OperationCanceledException) { svc.Notify("Import cancelled", "Cancelled TierMaker template import.", InfoBarSeverity.Informational); }
+                catch (OperationCanceledException) { svc.Notify("Import cancelled", "Cancelled template import.", InfoBarSeverity.Informational); }
                 catch (Exception ex) { args.Cancel = true; progressPanel.Visibility = Visibility.Collapsed; SetEnabled(true); errorBar.Message = ex.Message; errorBar.IsOpen = true; }
                 finally { isImporting = false; def.Complete(); }
             }

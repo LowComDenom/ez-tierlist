@@ -37,8 +37,8 @@ Defines reusable WinUI 3 `ThemeResource`-backed styles so both Light and Dark th
 | **`FilePickerService`** | Wraps WinRT `FileOpenPicker`, `FileSavePicker`, and `FolderPicker`, binding each picker to the `MainWindow` HWND via `WindowNative.GetWindowHandle` + `InitializeWithWindow.Initialize` (mandatory for unpackaged WinUI 3 apps). Sanitizes suggested save filenames. |
 | **`BitmapDecodeHelper`** | Shared UI-thread `BitmapImage` decoder (`DecodeAsync(bytes, decodeWidth)`) used by both local and remote image caches so files on disk are never locked. |
 | **`AssetVisualService`** | In-memory cache of decoded `ImageSource` thumbnails and their natural aspect ratios (`_cache`, `_ratios`), throttled by `SemaphoreSlim(8)` with a generation counter to discard stale loads after `data_dir` switches. Decodes images at `DecodePixelWidth = 256` and falls back to `StorageFile.GetThumbnailAsync(SingleItem, 192)` for non-image files. Supports `Evict(ids)`. |
-| **`RemoteImageCache`** | Bounded in-memory cache (default 200 entries, FIFO eviction) for TierMaker preview thumbnails, throttled by `SemaphoreSlim(6)` and backed by `TierMakerClient.DownloadImageAsync(..., cacheBytes: true)`. |
-| **`AppServices`** | Central service hub and event bus (`ConfigChanged`, `ConfigReloaded`, `NotificationRequested`, `FocusModeChanged`). Owns `AppVersion` (read from `[AssemblyInformationalVersion]`), `TierMaker`, `RemoteImages`, `ResetConfigToDefaults()` (preserving `general.data_dir`), `GetReferencedAssetBreakdownAsync()` (`ListRefs`, `TemplateRefs`, `AllRefs`), and `ApplyTheme(...)` popup theming helpers for `ContentDialog`, `Flyout`, and `MenuFlyout`. |
+| **`RemoteImageCache`** | Bounded in-memory cache (default 200 entries, FIFO eviction) for external template preview thumbnails, throttled by `SemaphoreSlim(6)` and backed by `WebImportClient.DownloadImageAsync(..., cacheBytes: true)`. |
+| **`AppServices`** | Central service hub and event bus (`ConfigChanged`, `ConfigReloaded`, `NotificationRequested`, `FocusModeChanged`). Owns `AppVersion` (read from `[AssemblyInformationalVersion]`), `WebImport`, `RemoteImages`, `ResetConfigToDefaults()` (preserving `general.data_dir`), `GetReferencedAssetBreakdownAsync()` (`ListRefs`, `TemplateRefs`, `AllRefs`), and `ApplyTheme(...)` popup theming helpers for `ContentDialog`, `Flyout`, and `MenuFlyout`. |
 
 ---
 
@@ -73,8 +73,8 @@ The refactored ViewModels use plain C# events (`StateChanged`, `LayoutSurfaceInv
 ## 4. Views & Custom Controls (`Views/`)
 
 ### `MainWindow.xaml(.cs)`
-- Uses `<MicaBackdrop Kind="Base" />`, extends content into a 40 px custom title bar (`AppTitleBar`), and hosts a `NavigationView` with primary items **Lists**, **Templates**, and **TierMaker**, footer **F.A.Q.**, and built-in **Settings**, plus a global `StatusInfoBar` and `ContentPresenter` (`ContentHost`).
-- **Cached TierMaker Browser:** Caches `_tierMakerPage` across tab switches so WebView2 navigation state stays alive; disposes it cleanly on `MainWindow.Closed`.
+- Uses `<MicaBackdrop Kind="Base" />`, extends content into a 40 px custom title bar (`AppTitleBar`), and hosts a `NavigationView` with primary items **Lists**, **Templates**, and **Web**, footer **F.A.Q.**, and built-in **Settings**, plus a global `StatusInfoBar` and `ContentPresenter` (`ContentHost`).
+- **Cached Web Browser:** Caches `_webBrowserPage` across tab switches so WebView2 navigation state stays alive; disposes it cleanly on `MainWindow.Closed`.
 - **Explicit Window Sizing:** Applies `window.width`/`window.height` on startup and on **Reload config.toml** / **Apply Size Now**. Interactive window resizing does **not** write to `config.toml`. Exposes `CurrentWindowSize` and `ApplyConfiguredWindowSize()` for Settings.
 - **Live Sidebar & Theme Sync:** Reacts to `ConfigChanged` to update theme/titlebar caption button colors and sync `NavView.IsPaneOpen` without triggering redundant saves.
 - **Focus Mode:** Listens to `AppServices.FocusModeChanged` to hide/restore the navigation pane while remembering `_paneWasOpen`.
@@ -106,13 +106,13 @@ The visual heart of EzTierList:
 - **Pointer-Captured Plane Drag & Cross-Surface Swap:** Smooth 60 fps dragging on `Spectrum` and `QuadrantChart` with live swap previews and cross-surface drops into the Unranked Pool.
 - **Auto-Cropped PNG Export (`SaveAsPngAsync`):** Temporarily resets transform to `1.0 / (0, 0)`, removes clipping, tightly crops `Classic` width and `RankedList` card widths, renders via `RenderTargetBitmap` (downscaling if > `4096 px`), encodes PNG, and restores previous view state in `finally`.
 
-### `TierMakerBrowserPage.cs` & `TierMakerImportDialog.cs`
-- **`TierMakerBrowserPage`:** Embeds WinUI 3 `WebView2` using a persistent profile in `%LocalAppData%\ez-tierlist\webview2\`:
+### `WebBrowserPage.cs` & `WebImportDialog.cs`
+- **`WebBrowserPage`:** Embeds WinUI 3 `WebView2` using a persistent profile in `%LocalAppData%\ez-tierlist\webview2\`:
   - Navigation toolbar with Back/Forward/Reload/Home/Categories, address/search bar, toggleable **Ad Blocker** shield button showing per-page blocked count, **Import This Template** button, and open-in-external-browser button.
-  - Initializes `_adBlockOn` from `config.tier_maker.adblock_enabled`; toggling persists back to `config.toml`, removes the previous cosmetic script via `CoreWebView2.RemoveScriptToExecuteOnDocumentCreated`, re-registers the updated init script, updates `window.__ezSetAdBlock`, and reloads.
-  - Intercepts requests via `WebResourceRequested` against `TierMakerAdBlocker.ShouldBlockResource` and restricts navigation via `IsAllowedNavigation`.
-  - Extracts live template data via `ExecuteScriptAsync` + `window.chrome.webview.postMessage` (`WebMessageReceived` verified against `requestId` and TierMaker origin), automatically following links from category/overview pages to `/create/...`.
-- **`TierMakerImportDialog`:** Preview dialog showing cover thumbnail, category badge, tier strip (live-previewing muted vs. original TierMaker colors), first 16 starter image thumbnails, editable name/category/description/layout/aspect ratio, checkboxes pre-filled from `config.tier_maker` (`DefaultUseMutedPalette`, `SaveTemplateOnListImport`, `IncludeCoverIcon`), and cancellable progress bar passing `MaxParallelDownloads` into `TierMakerImporter.ImportTemplateAsync`.
+  - Initializes `_adBlockOn` from `config.web.adblock_enabled`; toggling persists back to `config.toml`, removes the previous cosmetic script via `CoreWebView2.RemoveScriptToExecuteOnDocumentCreated`, re-registers the updated init script, updates `window.__ezSetAdBlock`, and reloads.
+  - Intercepts requests via `WebResourceRequested` against `WebAdBlocker.ShouldBlockResource` and restricts navigation via `IsAllowedNavigation`.
+  - Extracts live template data via `ExecuteScriptAsync` + `window.chrome.webview.postMessage` (`WebMessageReceived` verified against `requestId` and allowed source origin), automatically following links from overview pages to the template editor page.
+- **`WebImportDialog`:** Preview dialog showing cover thumbnail, category badge, tier strip (live-previewing muted vs. original source colors), first 16 starter image thumbnails, editable name/category/description/layout/aspect ratio, checkboxes pre-filled from `config.web` (`DefaultUseMutedPalette`, `SaveTemplateOnListImport`, `IncludeCoverIcon`), and cancellable progress bar passing `MaxParallelDownloads` into `WebTemplateImporter.ImportTemplateAsync`.
 
 ### `SettingsPage.cs`
 Full two-way parity with `config.toml`, organized across 8 cards:
@@ -120,17 +120,17 @@ Full two-way parity with `config.toml`, organized across 8 cards:
 2. **Editor & Defaults** — Default layout, Default thumbnail aspect ratio, Show tier labels on new lists, Show title & subtitle on new lists, Default canvas zoom (%), Undo history depth, Autosave delay (ms).
 3. **Default Tiers** — Full inline `[[default_tiers]]` editor (swatch/ColorPicker flyout, debounced rename, Move Up/Down, Delete, **+ Add Tier**, **Reset Defaults**).
 4. **Window & Unranked Pool** — Startup width/height with **Use Current Size** and **Apply Size Now**, Sidebar expanded toggle, Pool dock (`Bottom`/`Top`/`Left`/`Right`/`Float`), Pool width/height, Floating pool X/Y (`-1` = auto), and **Reset Pool Layout**.
-5. **TierMaker** — Built-in ad blocker, Use muted tier colors by default, Save to My Templates when starting list, Use cover image as list icon, Max parallel image downloads (`1–16`).
+5. **Web** — Built-in ad blocker, Use muted tier colors by default, Save to My Templates when starting list, Use cover image as list icon, Max parallel image downloads (`1–16`).
 6. **Behavior & Library** — Confirm before deleting, Open last tier list on startup, Check for updates on startup, Default lists sort, Default templates sort.
 7. **Configuration and Storage** — `config.toml` path + **Open config.toml**, **Reload config.toml**, **Reset All Settings** (confirmation dialog; preserves custom `data_dir`); Data folder path + `(X in lists · Y in templates · Z unused)` breakdown + **Change Folder...**, **Reset Default**, **Open Folder**, **Clean Unused Assets**.
 8. **About** — Version badge (`AppServices.AppVersion`), Start Menu shortcut toggle, and GitHub update check/apply flow.
 
-Subscribes to external `ConfigChanged` events (skipping self-triggered saves via `_saving`) so changes from the sidebar toggle or TierMaker shield stay synchronized.
+Subscribes to external `ConfigChanged` events (skipping self-triggered saves via `_saving`) so changes from the sidebar toggle or Web ad-blocker shield stay synchronized.
 
 ### `UiHelpers.cs`, `Dialogs.cs`, & `FaqPage.cs`
 - **`UiHelpers.cs`** provides `EzWrapPanel`, `Debouncer`, the `Ui.*` fluent control builder DSL (`Stack`, `HStack`, `Grid`, `Border`, `Box`, `Text`, `Icon`, `Btn`, `IconBtn`, `Toggle`, `Combo`, `Menu`, `ColorPicker`, `Swatches`), drag/drop + browser image drop pipelines, `AttachItemSwapDrop`, `AttachResizeGrip`, `BuildTile`, and the shared `BuildLayoutOptionsEditor`.
 - **`Dialogs.cs`** builds all modal `ContentDialog`s guarded by `RunExclusiveAsync`: `ShowNewListAsync` (pre-selecting `config.editor.default_layout`), `ShowSaveAsTemplateAsync`, `ShowAddTextItemAsync`, `ShowEditItemAsync`, `ShowTemplateEditorAsync` (using `config.editor` defaults for new templates), and `ShowTierColorPickerAsync`.
-- **`FaqPage.cs`** renders a searchable **Controls & Shortcuts** card and categorized `Expander` accordions covering all layouts, TierMaker importing, canvas controls, Settings, and storage.
+- **`FaqPage.cs`** renders a searchable **Controls & Shortcuts** card and categorized `Expander` accordions covering all layouts, external web importing, canvas controls, Settings, and storage.
 
 ---
 

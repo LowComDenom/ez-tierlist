@@ -1,19 +1,19 @@
 # Testing & Showcase Bundle
 
-All automated tests live in `tests/EzTierList.Core.Tests/` using **xUnit 2.9.3** on **.NET 10**. Because `EzTierList.Core` has zero UI dependencies, every storage, model, bundling, config, TierMaker, and updater behavior is tested directly on disk using isolated temporary directories and stubbed HTTP handlers.
+All automated tests live in `tests/EzTierList.Core.Tests/` using **xUnit 2.9.3** on **.NET 10**. Because `EzTierList.Core` has zero UI dependencies, every storage, model, bundling, config, web import, and updater behavior is tested directly on disk using isolated temporary directories and stubbed HTTP handlers.
 
 ---
 
 ## Test Suite Architecture
 
-Both `CoreTests` (`CoreTests.cs`) and `TierMakerTests` (`TierMakerTests.cs`) implement `IDisposable`:
+Both `CoreTests` (`CoreTests.cs`) and `WebImportTests` (`WebImportTests.cs`) implement `IDisposable`:
 - On construction, each test creates a unique sandbox directory under `%TEMP%\ez-tl-<guid>` / `%TEMP%\ez-tm-<guid>`.
 - `Dispose()` recursively deletes the temporary folder after each test completes.
 
 ### Running the Tests
 
 ```powershell
-# Run the full test suite (73 test cases)
+# Run the full test suite (74 test cases)
 dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj
 
 # Run in Release mode (matches GitHub Actions CI)
@@ -24,15 +24,15 @@ dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj -c Release
 
 ## Test Inventory
 
-The test suite contains **31 test methods** (**73 test cases** total):
+The test suite contains **32 test methods** (**74 test cases** total):
 - `CoreTests.cs`: **22 test methods** (21 `[Fact]` + 1 `[Theory]` × 6 = **27 cases**)
-- `TierMakerTests.cs`: **9 test methods** (4 `[Fact]` + 5 `[Theory]` = **46 cases**)
+- `WebImportTests.cs`: **10 test methods** (5 `[Fact]` + 5 `[Theory]` = **47 cases**)
 
 ### `CoreTests.cs` (22 methods / 27 cases)
 
 | Test Method | What It Verifies |
 | :--- | :--- |
-| `Config_CreatesRoundTripsFallbacksAndResolvesDataDir` | Default `config.toml` creation with all 6 sections (`[general]`, `[appearance]`, `[editor]`, `[window]`, `[tier_maker]`, `[[default_tiers]]`), full round-trip serialization including enum helpers, clamping/invalid-enum fallbacks, legacy `config.toml` backward compatibility (missing `[editor]`, `[tier_maker]`, and newer keys), `data_dir` resolution, and non-destructive fallback on syntax errors. |
+| `Config_CreatesRoundTripsFallbacksAndResolvesDataDir` | Default `config.toml` creation with all 6 sections (`[general]`, `[appearance]`, `[editor]`, `[window]`, `[web]`, `[[default_tiers]]`), full round-trip serialization including enum helpers, clamping/invalid-enum fallbacks, legacy `config.toml` backward compatibility (missing `[editor]`, `[web]`, and newer keys; unknown legacy tables ignored), `data_dir` resolution, and non-destructive fallback on syntax errors. |
 | `AssetClassifier_ClassifiesExtensions` (`[Theory]` × 6) | Extension classification for `.png`, `.JPG`, `.webp` (`AssetKind.Image`) and `.pdf`, `.txt`, `""` (`AssetKind.File`). |
 | `AssetStore_DeduplicatesAndCleansOrphans` | SHA-256 deduplication of identical files imported under different names, byte-exact storage retrieval, and `CleanupOrphanedAssetsAsync` removing unreferenced assets while reporting reclaimed bytes. |
 | `Templates_SeedIdempotently_Restore_AndConvertWithIcons` | All 11 built-in seed templates covering all 8 layouts, idempotent seeding (deleted seed stays deleted on re-seed), `RestoreSeedTemplatesAsync`, template-to-list conversion with fresh item GUIDs and preserved icons, and `FromTierList` (structure-only vs. with starter items). |
@@ -55,17 +55,18 @@ The test suite contains **31 test methods** (**73 test cases** total):
 | `TomlConfig_PersistsAndNormalizesUnrankedPoolLayout` | Backward-compatible defaults when `pool_*` keys are missing, round-trip persistence and clamping for `pool_dock`, `pool_width`, `pool_height`, `pool_x`, and `pool_y`, and unknown dock fallback to `"bottom"`. |
 | `AssetStore_CleanupDetailed_ClearsReadOnlyStaleIndexAndOldTempFiles` | Verifies `CleanupOrphanedAssetsDetailedAsync` removes read-only orphaned files, prunes stale `index.json` entries missing on disk, deletes `.tmp` files older than 5 minutes while preserving fresh `.tmp` files, and returns accurate `RemovedIds` and reclaimed bytes. |
 
-### `TierMakerTests.cs` (9 methods / 46 cases)
+### `WebImportTests.cs` (10 methods / 47 cases)
 
 | Test Method | What It Verifies |
 | :--- | :--- |
-| `TryExtractSlugFromInput_Valid` (`[Theory]` × 4) | Extracts slugs from `/create/...`, query/fragment URLs, `www.` subdomain, and `/categories/<cat>/<slug>`. |
+| `TryExtractSlugFromInput_Valid` (`[Theory]` × 4) | Extracts template identifiers from supported URL patterns, query/fragment URLs, and `www.` subdomain. |
 | `TryExtractSlugFromInput_InvalidOrUnsafe` (`[Theory]` × 6) | Rejects empty input, incomplete paths, external hosts, and non-URLs. |
+| `TryResolveAddressInput_HandlesBlankSearchBareAndUnsupportedUrls` | Handles blank input (home), search keywords, bare hosts, `http://` upgrade, and rejects unsupported URLs. |
 | `ResolveUrl_ValidatesHostSchemeAndTraversal` (`[Theory]` × 6) | Upgrades `http://` and protocol-relative URLs to `https://`, resolves relative paths, rejects `/../` traversal, untrusted hosts, and `javascript:` URIs. |
 | `TryParseCssColorToHex_Valid` (`[Theory]` × 4) | Parses `#RRGGBB`, `#RGB`, `rgb(...)`, and opaque `rgba(...)`. |
 | `TryParseCssColorToHex_Invalid` (`[Theory]` × 4) | Rejects empty strings, `transparent`, zero-alpha `rgba(...)`, and invalid text. |
-| `ParseTemplatesV2AndExtractedPageJson_HandlesBothFormatsFallbackAndFiltering` | Both string-array and `{ src }` `templates-v2` JSON formats, title/ogTitle fallback, placeholder cover filtering, untrusted host filtering, tier color fallback, and DOM-only extraction. |
-| `AdBlocker_ShouldBlockResource_AllowlistAndFirstPartyTrackers` (`[Theory]` × 19) | Allows TierMaker, Cloudflare Turnstile/challenge, jsDelivr, Google Fonts, `data:`, and `blob:`; blocks `/includes/tracker.php`, `smartbanner`, and third-party ad/analytics networks. |
+| `ParseTemplatesV2AndExtractedPageJson_HandlesBothFormatsFallbackAndFiltering` | Both string-array and `{ src }` JSON formats, title/ogTitle fallback, placeholder cover filtering, untrusted host filtering, tier color fallback, and DOM-only extraction. |
+| `AdBlocker_ShouldBlockResource_AllowlistAndFirstPartyTrackers` (`[Theory]` × 19) | Allows supported source, challenge/CDN/font hosts, `data:`, and `blob:`; blocks first-party tracker paths and third-party ad/analytics networks. |
 | `AdBlocker_IsAllowedNavigation_AndCosmeticScript` | Top-level navigation allowlist and `__ezSetAdBlock(true/false)` init script generation. |
 | `ClientAndImporter_CachesPreviewBytesDedupsPreservesOrderAndHandlesPartialFailures` | Preview byte cache reuse, SHA-256 deduplication across items, empty default labels, HTML/404 partial-failure tolerance, `UseMutedPalette`, `MaxParallelDownloads: 0` clamping to `1`, and cancellation handling. |
 

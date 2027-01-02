@@ -9,11 +9,11 @@ A Windows desktop application for creating, organizing, and sharing tier lists.
 ## Quick Start
 
 1. Build and run the app (or grab the latest release).
-2. Import **`example-tierlist-export.zip`** via **Import .zip** on **Lists** or **Templates**, or browse and import community templates in-app via the **TierMaker** tab.
+2. Import **`example-tierlist-export.zip`** via **Import .zip** on **Lists** or **Templates**, or browse and import templates and lists from external sources via the **Web** tab.
 
 ## Configuration (`config.toml`)
 
-On first launch, `ez-tierlist` creates `%LocalAppData%\ez-tierlist\config.toml`. Every preference—appearance, editor defaults, default tiers, window and unranked pool layout, TierMaker options, and behavior—has full parity between **Settings** and `config.toml`. Edit the file directly and click **Reload config.toml** in **Settings** to apply changes live.
+On first launch, `%LocalAppData%\ez-tierlist\config.toml` is created. If you edit the file directly,  click **Reload config.toml** in **Settings** to apply changes live.
 
 ## Building & Running from Source
 
@@ -22,7 +22,7 @@ On first launch, `ez-tierlist` creates `%LocalAppData%\ez-tierlist\config.toml`.
 - Windows 10/11 (x64)
 - .NET 10 SDK (or newer)
 - Windows SDK `10.0.26100.0`
-- Microsoft Edge WebView2 Runtime (built into Windows 11; used by the in-app TierMaker browser)
+- Microsoft Edge WebView2 Runtime (built into Windows 11; used by the in-app **Web** browser)
 
 ### Commands
 
@@ -51,7 +51,7 @@ ez-tierlist/
 ├── example-tierlist-export.zip   # Showcase tier list bundle exercising every feature
 ├── wiki/                         # Documentation source synced to the GitHub Wiki
 ├── src/
-│   ├── EzTierList.Core/          # Pure .NET 10 models, TOML config, AssetStore, ZIP bundling, TierMaker
+│   ├── EzTierList.Core/          # Pure .NET 10 models, TOML config, AssetStore, ZIP bundling, external web import
 │   └── EzTierList.App/           # Standalone unpackaged WinUI 3 + WebView2 application
 └── tests/
     └── EzTierList.Core.Tests/    # xUnit unit tests for Core

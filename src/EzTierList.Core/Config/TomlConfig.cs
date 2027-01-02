@@ -5,7 +5,7 @@ namespace EzTierList.Core.Config;
 public sealed class AppConfig {
     public GeneralConfig General { get; set; } = new(); public AppearanceConfig Appearance { get; set; } = new();
     public EditorConfig Editor { get; set; } = new(); public WindowConfig Window { get; set; } = new();
-    public TierMakerConfig TierMaker { get; set; } = new(); public List<TierDefinition> DefaultTiers { get; set; } = [];
+    public WebConfig Web { get; set; } = new(); public List<TierDefinition> DefaultTiers { get; set; } = [];
 
     public static AppConfig CreateDefault() => new() { DefaultTiers = TierListDocument.CreateDefaultTierDefinitions(TierListLayout.Classic) };
 
@@ -51,7 +51,7 @@ public sealed class AppConfig {
     };
 
     public void Normalize() {
-        General ??= new(); Appearance ??= new(); Editor ??= new(); Window ??= new(); TierMaker ??= new(); DefaultTiers ??= [];
+        General ??= new(); Appearance ??= new(); Editor ??= new(); Window ??= new(); Web ??= new(); DefaultTiers ??= [];
         General.DataDir ??= ""; General.LastOpenedListId ??= "";
         SetDefaultListSortEnum(GetDefaultListSortEnum());
         SetDefaultTemplateSortEnum(GetDefaultTemplateSortEnum());
@@ -68,7 +68,7 @@ public sealed class AppConfig {
         Window.PoolWidth = Math.Clamp(Window.PoolWidth, 240, 2400); Window.PoolHeight = Math.Clamp(Window.PoolHeight, 112, 1600);
         Window.PoolX = Window.PoolX < 0 ? -1 : Math.Clamp(Window.PoolX, 0, 7680);
         Window.PoolY = Window.PoolY < 0 ? -1 : Math.Clamp(Window.PoolY, 0, 4320);
-        TierMaker.MaxParallelDownloads = Math.Clamp(TierMaker.MaxParallelDownloads, 1, 16);
+        Web.MaxParallelDownloads = Math.Clamp(Web.MaxParallelDownloads, 1, 16);
         DefaultTiers = DefaultTiers.Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Name)).Select(t => new TierDefinition { Name = t.Name.Trim(), Color = string.IsNullOrWhiteSpace(t.Color) ? "#8A8F98" : t.Color.Trim() }).ToList();
         if (DefaultTiers.Count == 0) DefaultTiers = CreateDefault().DefaultTiers;
     }
@@ -91,7 +91,7 @@ public sealed class WindowConfig {
     public string PoolDock { get; set; } = "bottom"; public int PoolWidth { get; set; } = 360; public int PoolHeight { get; set; } = 168;
     public int PoolX { get; set; } = -1; public int PoolY { get; set; } = -1;
 }
-public sealed class TierMakerConfig {
+public sealed class WebConfig {
     public bool AdblockEnabled { get; set; } = true; public bool DefaultUseMutedPalette { get; set; } = false;
     public bool SaveTemplateOnListImport { get; set; } = false; public bool IncludeCoverIcon { get; set; } = true;
     public int MaxParallelDownloads { get; set; } = 10;

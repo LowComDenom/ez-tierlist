@@ -69,7 +69,7 @@ public sealed class TemplatesPage : Page {
                     else if (res.Kind == BundleKind.Batch) { if (res.Templates.Count > 0) await ReloadAsync(); svc.Notify("Batch import complete", $"Imported {res.Templates.Count} template(s), {res.TierLists.Count} list(s), and {res.ImportedAssetCount} asset(s).", InfoBarSeverity.Success); }
                 });
             }),
-            Ui.Btn("Browse TierMaker", () => App.MainWindow?.OpenTierMakerBrowser()),
+            Ui.Btn("Browse Web", () => App.MainWindow?.OpenWebBrowser()),
             Ui.Btn("+ New Template", async () => { if (await Dialogs.ShowTemplateEditorAsync(XamlRoot, svc) is { } t) await SaveAsync(t); }, accent: true)
         ).Align(HorizontalAlignment.Right, VerticalAlignment.Center);
 

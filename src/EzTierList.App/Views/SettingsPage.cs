@@ -122,12 +122,12 @@ public sealed class SettingsPage : Page {
             svc.Notify("Pool layout reset", "Restored unranked pool to default bottom dock.", InfoBarSeverity.Success);
         });
 
-        // TierMaker
-        var tmAdBlockToggle = Ui.Toggle(null, true, v => SavePref(() => svc.Config.TierMaker.AdblockEnabled = v));
-        var tmMutedToggle = Ui.Toggle(null, false, v => SavePref(() => svc.Config.TierMaker.DefaultUseMutedPalette = v));
-        var tmSaveTplToggle = Ui.Toggle(null, false, v => SavePref(() => svc.Config.TierMaker.SaveTemplateOnListImport = v));
-        var tmCoverToggle = Ui.Toggle(null, true, v => SavePref(() => svc.Config.TierMaker.IncludeCoverIcon = v));
-        var tmParallelBox = NumBox(1, 16, 1, () => svc.Config.TierMaker.MaxParallelDownloads, v => svc.Config.TierMaker.MaxParallelDownloads = v);
+        // Web
+        var webAdBlockToggle = Ui.Toggle(null, true, v => SavePref(() => svc.Config.Web.AdblockEnabled = v));
+        var webMutedToggle = Ui.Toggle(null, false, v => SavePref(() => svc.Config.Web.DefaultUseMutedPalette = v));
+        var webSaveTplToggle = Ui.Toggle(null, false, v => SavePref(() => svc.Config.Web.SaveTemplateOnListImport = v));
+        var webCoverToggle = Ui.Toggle(null, true, v => SavePref(() => svc.Config.Web.IncludeCoverIcon = v));
+        var webParallelBox = NumBox(1, 16, 1, () => svc.Config.Web.MaxParallelDownloads, v => svc.Config.Web.MaxParallelDownloads = v);
 
         // Behavior & Library
         var confirmToggle = Ui.Toggle(null, true, v => SavePref(() => svc.Config.General.ConfirmDelete = v));
@@ -166,8 +166,8 @@ public sealed class SettingsPage : Page {
                 winWBox.Value = c.Window.Width; winHBox.Value = c.Window.Height; sidebarToggle.IsOn = c.Window.SidebarExpanded;
                 poolDockCombo.SelectedIndex = Math.Max(0, Array.IndexOf(PoolDockValues, c.Window.PoolDock));
                 poolWBox.Value = c.Window.PoolWidth; poolHBox.Value = c.Window.PoolHeight; poolXBox.Value = c.Window.PoolX; poolYBox.Value = c.Window.PoolY;
-                tmAdBlockToggle.IsOn = c.TierMaker.AdblockEnabled; tmMutedToggle.IsOn = c.TierMaker.DefaultUseMutedPalette;
-                tmSaveTplToggle.IsOn = c.TierMaker.SaveTemplateOnListImport; tmCoverToggle.IsOn = c.TierMaker.IncludeCoverIcon; tmParallelBox.Value = c.TierMaker.MaxParallelDownloads;
+                webAdBlockToggle.IsOn = c.Web.AdblockEnabled; webMutedToggle.IsOn = c.Web.DefaultUseMutedPalette;
+                webSaveTplToggle.IsOn = c.Web.SaveTemplateOnListImport; webCoverToggle.IsOn = c.Web.IncludeCoverIcon; webParallelBox.Value = c.Web.MaxParallelDownloads;
                 confirmToggle.IsOn = c.General.ConfirmDelete; openLastToggle.IsOn = c.General.OpenLastListOnStartup; checkUpdatesToggle.IsOn = c.General.CheckForUpdatesOnStartup;
                 listSortCombo.SelectedIndex = Math.Clamp((int)c.GetDefaultListSortEnum(), 0, ListSortLabels.Length - 1);
                 tplSortCombo.SelectedIndex = Math.Clamp((int)c.GetDefaultTemplateSortEnum(), 0, TemplateSortLabels.Length - 1);
@@ -281,8 +281,8 @@ public sealed class SettingsPage : Page {
                 Row("Sidebar expanded", sidebarToggle), new MenuFlyoutSeparator(),
                 Row("Unranked pool dock", poolDockCombo), Row("Unranked pool width (px)", poolWBox), Row("Unranked pool height (px)", poolHBox),
                 Row("Floating pool X (px, -1 = auto)", poolXBox), Row("Floating pool Y (px, -1 = auto)", poolYBox), resetPoolBtn),
-            Ui.Text("TierMaker", 14, bold: true), Card(Row("Built-in ad blocker", tmAdBlockToggle), Row("Use muted tier colors by default", tmMutedToggle),
-                Row("Save to My Templates when starting list", tmSaveTplToggle), Row("Use cover image as list icon", tmCoverToggle), Row("Max parallel image downloads", tmParallelBox)),
+            Ui.Text("Web", 14, bold: true), Card(Row("Built-in ad blocker", webAdBlockToggle), Row("Use muted tier colors by default", webMutedToggle),
+                Row("Save to My Templates when starting list", webSaveTplToggle), Row("Use cover image as list icon", webCoverToggle), Row("Max parallel image downloads", webParallelBox)),
             Ui.Text("Behavior & Library", 14, bold: true), Card(Row("Confirm before deleting", confirmToggle), Row("Open last tier list on startup", openLastToggle),
                 Row("Check for updates on startup", checkUpdatesToggle), Row("Default lists sort", listSortCombo), Row("Default templates sort", tplSortCombo)),
             Ui.Text("Configuration and Storage", 14, bold: true), Card(Ui.Stack(2, Ui.Text("config.toml", 14, bold: true), cfgPathTxt), cfgBtns, new MenuFlyoutSeparator(),

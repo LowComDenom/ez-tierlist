@@ -74,12 +74,15 @@ public sealed class WebImportClient(HttpClient httpClient) {
                 using var metaDoc = JsonDocument.Parse(metaJson);
                 if (metaDoc.RootElement.TryGetProperty("lists", out var listsEl) && listsEl.ValueKind == JsonValueKind.Array && listsEl.GetArrayLength() > 0) {
                     var first = listsEl[0];
-                    if (first.TryGetProperty("isSearch", out var isEl) && isEl.ValueKind is JsonValueKind.True or JsonValueKind.False) isSearch = isEl.GetBoolean();
-                    if (first.TryGetProperty("itemCount", out var icEl) && icEl.ValueKind == JsonValueKind.Number) icEl.TryGetInt32(out totalItemCount);
-                    if (first.TryGetProperty("name", out var nmEl) && nmEl.ValueKind == JsonValueKind.String) categoryName = nmEl.GetString()?.Trim();
-                    if (first.TryGetProperty("snapshot", out var snEl) && snEl.ValueKind == JsonValueKind.Array && snEl.GetArrayLength() > 0
-                        && snEl[0].ValueKind == JsonValueKind.Object && snEl[0].TryGetProperty("picture", out var pEl) && pEl.ValueKind == JsonValueKind.String)
-                        coverUrl = pEl.GetString();
+                    if (first.TryGetProperty("slug", out var slugEl) && slugEl.ValueKind == JsonValueKind.String
+                        && string.Equals(slugEl.GetString()?.Trim(), defaultListSlug, StringComparison.OrdinalIgnoreCase)) {
+                        if (first.TryGetProperty("isSearch", out var isEl) && isEl.ValueKind is JsonValueKind.True or JsonValueKind.False) isSearch = isEl.GetBoolean();
+                        if (first.TryGetProperty("itemCount", out var icEl) && icEl.ValueKind == JsonValueKind.Number) icEl.TryGetInt32(out totalItemCount);
+                        if (first.TryGetProperty("name", out var nmEl) && nmEl.ValueKind == JsonValueKind.String) categoryName = nmEl.GetString()?.Trim();
+                        if (first.TryGetProperty("snapshot", out var snEl) && snEl.ValueKind == JsonValueKind.Array && snEl.GetArrayLength() > 0
+                            && snEl[0].ValueKind == JsonValueKind.Object && snEl[0].TryGetProperty("picture", out var pEl) && pEl.ValueKind == JsonValueKind.String)
+                            coverUrl = pEl.GetString();
+                    }
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

@@ -7,13 +7,13 @@ All automated tests live in `tests/EzTierList.Core.Tests/` using **xUnit 2.9.3**
 ## Test Suite Architecture
 
 Both `CoreTests` (`CoreTests.cs`) and `WebImportTests` (`WebImportTests.cs`) implement `IDisposable`:
-- On construction, each test creates a unique sandbox directory under `%TEMP%\ez-tl-<guid>` / `%TEMP%\ez-tm-<guid>`.
+- On construction, each test creates a unique sandbox directory under `%TEMP%\ez-tl-<guid>` / `%TEMP%\ez-wi-<guid>`.
 - `Dispose()` recursively deletes the temporary folder after each test completes.
 
 ### Running the Tests
 
 ```powershell
-# Run the full test suite (105 test cases)
+# Run the full test suite (106 test cases)
 dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj
 
 # Run in Release mode (matches GitHub Actions CI)
@@ -24,9 +24,9 @@ dotnet test tests/EzTierList.Core.Tests/EzTierList.Core.Tests.csproj -c Release
 
 ## Test Inventory
 
-The test suite contains **38 test methods** (**105 test cases** total):
+The test suite contains **39 test methods** (**106 test cases** total):
 - `CoreTests.cs`: **22 test methods** (21 `[Fact]` + 1 `[Theory]` × 6 = **27 cases**)
-- `WebImportTests.cs`: **16 test methods** (8 `[Fact]` + 8 `[Theory]` = **78 cases**)
+- `WebImportTests.cs`: **17 test methods** (9 `[Fact]` + 8 `[Theory]` = **79 cases**)
 
 ### `CoreTests.cs` (22 methods / 27 cases)
 
@@ -55,7 +55,7 @@ The test suite contains **38 test methods** (**105 test cases** total):
 | `TomlConfig_PersistsAndNormalizesUnrankedPoolLayout` | Backward-compatible defaults when `pool_*` keys are missing, round-trip persistence and clamping for `pool_dock`, `pool_width`, `pool_height`, `pool_x`, and `pool_y`, and unknown dock fallback to `"bottom"`. |
 | `AssetStore_CleanupDetailed_ClearsReadOnlyStaleIndexAndOldTempFiles` | Verifies `CleanupOrphanedAssetsDetailedAsync` removes read-only orphaned files, prunes stale `index.json` entries missing on disk, deletes `.tmp` files older than 5 minutes while preserving fresh `.tmp` files, and returns accurate `RemovedIds` and reclaimed bytes. |
 
-### `WebImportTests.cs` (16 methods / 78 cases)
+### `WebImportTests.cs` (17 methods / 79 cases)
 
 | Test Method | What It Verifies |
 | :--- | :--- |
@@ -74,6 +74,7 @@ The test suite contains **38 test methods** (**105 test cases** total):
 | `CatalogSource_TryResolveAddressInput_RoutesSearchAndBareDomains` | Multi-source search routing, bare domains, relative paths, and cross-source URL acceptance. |
 | `CatalogSource_ParseTemplateAndUserGrid_MapsLayoutsTiersAxesCompassAndPlacements` | Maps Classic, Pyramid (excluding unplaced row), Alignment Chart, Quadrant Chart (with axis flip), Ranked List, and Grid with duplicate cell items. |
 | `CatalogSource_FetchAndImport_PaginatesCapsCatalogPreservesPlacementsAndGuardsSsrf` | Verifies cursor pagination, catalog cap + `CatalogNote`, structure-only imports, filled-list placement preservation in `ImportedDocument`, and SSRF blocking. |
+| `CatalogSource_FetchDetails_IgnoresMismatchedListMetadata` | Ensures mismatched list metadata from the catalog endpoint does not override custom list pagination, category, cover image, or catalog note. |
 | `AdBlocker_CatalogSource_BlocksAdsAndTrackersWhileAllowingApiAndCatalogImages` (`[Theory]` × 9) | Blocks ad-boot scripts/trackers while allowing API requests and catalog image CDNs. |
 
 ---

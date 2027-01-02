@@ -344,6 +344,29 @@ public sealed class WebImportTests : IDisposable {
         Assert.Null(await client.DownloadImageAsync("http://127.0.0.1/secret.png", "https://grids.fun/"));
     }
 
+    [Fact]
+    public async Task CatalogSource_FetchDetails_IgnoresMismatchedListMetadata() {
+        using var http = new HttpClient(new StubHandler(req => {
+            var u = req.RequestUri!.AbsoluteUri;
+            if (u.Contains("/templates/unlisted-tpl", StringComparison.Ordinal))
+                return JsonResp("""{"slug":"unlisted-tpl","title":"Unlisted Custom","templateType":"tier","defaultListSlug":"unlisted-slug","tierRows":[{"id":"s","label":"S","color":"#e57368"}]}""");
+            if (u.Contains("/items/lists?selected=unlisted-slug", StringComparison.Ordinal))
+                return JsonResp("""{"lists":[{"slug":"anime","name":"Anime","isSearch":true,"itemCount":29899,"snapshot":[{"picture":"https://d3k2yw6jm6619g.cloudfront.net/wrong.png"}]}]}""");
+            if (u.Contains("/items?paginate=true&list=unlisted-slug&limit=100&cursor=p2", StringComparison.Ordinal))
+                return JsonResp("""{"items":[{"id":"u2","name":"Item 2","picture":"https://images.igdb.com/u2.png"}],"nextCursor":null}""");
+            if (u.Contains("/items?paginate=true&list=unlisted-slug&limit=100", StringComparison.Ordinal))
+                return JsonResp("""{"items":[{"id":"u1","name":"Item 1","picture":"https://d3k2yw6jm6619g.cloudfront.net/u1.png"}],"nextCursor":"p2"}""");
+            return new(HttpStatusCode.NotFound);
+        }));
+
+        var client = new WebImportClient(http);
+        var details = await client.FetchGridsFunDetailsAsync("https://grids.fun/tiers/unlisted-tpl");
+        Assert.Equal("", details.CategoryName);
+        Assert.Null(details.CoverImageUrl);
+        Assert.Null(details.CatalogNote);
+        Assert.Equal(2, details.Items!.Count);
+    }
+
     [Theory]
     [InlineData("https://grids.fun/boot.js", "https://grids.fun/", false, true)]
     [InlineData("https://scripts.adthrive.com/tags.js", "https://grids.fun/", false, true)]

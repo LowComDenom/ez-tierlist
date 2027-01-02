@@ -20,7 +20,7 @@ public sealed class WebBrowserPage : Page, IDisposable {
     private Task<bool>? _initTask;
     private string? _cosmeticScriptId;
     private bool _disposed, _isExtracting, _isRedirecting, _addressFocused, _adBlockOn, _onStartPage = true, _syncingSource;
-    private int _blockedCount;
+    private int _blockedCount, _navSeq;
     private WebSourceKind _activeSource = WebSourceKind.GridsFun;
     private string _currentUrl = "";
     private string? _pendingExtractId;
@@ -31,6 +31,7 @@ public sealed class WebBrowserPage : Page, IDisposable {
     public WebBrowserPage() {
         Background = ColorHelperEx.ToBrush("#00000000");
         _adBlockOn = _svc.Config.Web.AdblockEnabled;
+        _svc.ConfigChanged += OnConfigChanged;
         _backBtn = Ui.IconBtn("\uE72B", () => { if (_core is not null && !_onStartPage && _webView.CanGoBack) _webView.GoBack(); }, "Back");
         _fwdBtn = Ui.IconBtn("\uE72A", () => { if (_core is not null && !_onStartPage && _webView.CanGoForward) _webView.GoForward(); }, "Forward");
         _reloadBtn = Ui.IconBtn("\uE72C", () => { if (_core is not null && !_onStartPage) _webView.Reload(); }, "Reload");
@@ -108,6 +109,7 @@ public sealed class WebBrowserPage : Page, IDisposable {
     }
 
     private void ShowStartPage() {
+        _navSeq++;
         _onStartPage = true; _currentUrl = ""; _blockedCount = 0;
         _webView.Visibility = Visibility.Collapsed;
         _errOverlay.Visibility = Visibility.Collapsed;
@@ -141,13 +143,12 @@ public sealed class WebBrowserPage : Page, IDisposable {
             _core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             _cosmeticScriptId = await _core.AddScriptToExecuteOnDocumentCreatedAsync(WebAdBlocker.BuildCosmeticInitScript(_adBlockOn));
 
-            _svc.ConfigChanged += OnConfigChanged;
             _core.WebResourceRequested += OnWebResourceRequested;
             _core.NavigationStarting += OnNavStarting;
             _core.NavigationCompleted += OnNavCompleted;
-            _core.SourceChanged += (s, _) => { if (!_onStartPage) { _currentUrl = s.Source ?? _currentUrl; SyncChrome(); } };
-            _core.HistoryChanged += (s, _) => { if (!_onStartPage) { _currentUrl = s.Source ?? _currentUrl; SyncChrome(); } };
-            _core.NewWindowRequested += (s, e) => { e.Handled = true; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && WebTemplateParser.IsAllowedSourceUri(u)) s.Navigate(u.AbsoluteUri); };
+            _core.SourceChanged += OnSourceChanged;
+            _core.HistoryChanged += OnHistoryChanged;
+            _core.NewWindowRequested += OnNewWindowRequested;
             _core.WebMessageReceived += OnWebMessage;
 
             _initOverlay.Visibility = Visibility.Collapsed;
@@ -157,10 +158,14 @@ public sealed class WebBrowserPage : Page, IDisposable {
             _initTask = null;
             _initOverlay.Visibility = Visibility.Collapsed;
             _errTxt.Text = $"Could not initialize Microsoft Edge WebView2 ({ex.Message}).";
-            _errOverlay.Visibility = Visibility.Visible;
+            if (!_disposed && !_onStartPage) _errOverlay.Visibility = Visibility.Visible;
             return false;
         }
     }
+
+    private void OnSourceChanged(CoreWebView2 s, CoreWebView2SourceChangedEventArgs e) { if (!_onStartPage) { _currentUrl = s.Source ?? _currentUrl; SyncChrome(); } }
+    private void OnHistoryChanged(CoreWebView2 s, object e) { if (!_onStartPage) { _currentUrl = s.Source ?? _currentUrl; SyncChrome(); } }
+    private void OnNewWindowRequested(CoreWebView2 s, CoreWebView2NewWindowRequestedEventArgs e) { e.Handled = true; if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) && WebTemplateParser.IsAllowedSourceUri(u)) s.Navigate(u.AbsoluteUri); }
 
     private void OnConfigChanged(object? s, EventArgs e) => DispatcherQueue.TryEnqueue(() => {
         ApplyTheme();
@@ -224,11 +229,12 @@ public sealed class WebBrowserPage : Page, IDisposable {
     private async Task NavigateExternalAsync(string url) {
         if (WebTemplateParser.ResolveUrl(url) is not { } resolved) return;
         if (WebTemplateParser.TryDetectSource(resolved, out var src)) _activeSource = src;
+        var seq = ++_navSeq;
         _onStartPage = false; _currentUrl = resolved; _blockedCount = 0;
         _startPage.Visibility = Visibility.Collapsed;
         _errOverlay.Visibility = Visibility.Collapsed;
         SyncChrome();
-        if (!await EnsureInitializedAsync() || _core is null || _disposed) return;
+        if (!await EnsureInitializedAsync() || _core is null || _disposed || _onStartPage || seq != _navSeq) return;
         _webView.Visibility = Visibility.Visible;
         _core.Navigate(resolved);
         SyncChrome();
@@ -255,7 +261,7 @@ public sealed class WebBrowserPage : Page, IDisposable {
         if (!_onStartPage && WebTemplateParser.TryDetectSource(_currentUrl, out var src)) _activeSource = src;
         _syncingSource = true;
         try {
-            var targetIdx = _onStartPage ? 0 : 1 + Math.Max(0, WebSources.All.ToList().FindIndex(x => x.Kind == _activeSource));
+            var targetIdx = _onStartPage ? 0 : 1 + GetSourceIndex(_activeSource);
             if (_sourceCombo.SelectedIndex != targetIdx) _sourceCombo.SelectedIndex = targetIdx;
         }
         finally { _syncingSource = false; }
@@ -276,6 +282,7 @@ public sealed class WebBrowserPage : Page, IDisposable {
         try {
             if (importSrc == WebSourceKind.GridsFun) {
                 var details = await _svc.WebImport.FetchGridsFunDetailsAsync(_currentUrl, ct);
+                if (_disposed || XamlRoot is null || ct.IsCancellationRequested) return;
                 await WebImportDialog.ShowPreviewAndImportAsync(XamlRoot, _svc, details);
                 return;
             }
@@ -289,21 +296,28 @@ public sealed class WebBrowserPage : Page, IDisposable {
                 if (!ok) throw new InvalidOperationException("Failed to load the template page.");
                 await Task.Delay(350, ct);
                 using var d2 = JsonDocument.Parse(await RunExtractAsync(ct));
-                await OpenPreviewAsync(d2.RootElement); return;
+                await OpenPreviewAsync(d2.RootElement, ct); return;
             }
-            await OpenPreviewAsync(root);
+            await OpenPreviewAsync(root, ct);
         }
         catch (OperationCanceledException) { if (!_disposed) _svc.Notify("Extraction cancelled", "Wait for the page to finish loading and try again.", InfoBarSeverity.Warning); }
         catch (Exception ex) { if (!_disposed) _svc.Notify("Could not extract template", ex.Message, InfoBarSeverity.Error); }
         finally { _isExtracting = _isRedirecting = false; _pendingExtractId = null; _pendingExtractTcs = null; _pendingNavTcs = null; if (!_disposed) SyncChrome(); }
     }
 
-    private async Task OpenPreviewAsync(JsonElement msg) {
+    private async Task OpenPreviewAsync(JsonElement msg, CancellationToken ct) {
         if (!msg.TryGetProperty("ok", out var ok) || !ok.GetBoolean()) throw new InvalidDataException(msg.TryGetProperty("error", out var ep) ? ep.GetString() ?? "Extraction failed." : "Extraction failed.");
         if (!msg.TryGetProperty("payload", out var pl) || pl.ValueKind != JsonValueKind.Object) throw new InvalidDataException("The page did not return template details.");
         var details = WebTemplateParser.ParseExtractedPageJson(pl.GetRawText());
         if (details.ImageUrls.Count == 0) throw new InvalidDataException("No starter images were found on this page yet. Wait for the images to load and try again.");
+        if (_disposed || XamlRoot is null || ct.IsCancellationRequested) return;
         await WebImportDialog.ShowPreviewAndImportAsync(XamlRoot, _svc, details);
+    }
+
+    private static int GetSourceIndex(WebSourceKind kind) {
+        for (var i = 0; i < WebSources.All.Count; i++)
+            if (WebSources.All[i].Kind == kind) return i;
+        return 0;
     }
 
     private async Task<string> RunExtractAsync(CancellationToken ct) {
@@ -323,6 +337,9 @@ public sealed class WebBrowserPage : Page, IDisposable {
             _core.WebResourceRequested -= OnWebResourceRequested;
             _core.NavigationStarting -= OnNavStarting;
             _core.NavigationCompleted -= OnNavCompleted;
+            _core.SourceChanged -= OnSourceChanged;
+            _core.HistoryChanged -= OnHistoryChanged;
+            _core.NewWindowRequested -= OnNewWindowRequested;
             _core.WebMessageReceived -= OnWebMessage;
             _core = null;
         }

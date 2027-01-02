@@ -4,6 +4,8 @@
 
 A Windows desktop application for creating, organizing, and sharing tier lists.
 
+**Check [the wiki](https://github.com/LowComDenom/ez-tierlist/wiki) for more info.**
+
 ![Tier list screen](/screenshots/tier-list.png)
 
 ## Quick Start
@@ -11,9 +13,9 @@ A Windows desktop application for creating, organizing, and sharing tier lists.
 1. Build and run the app (or grab the latest release).
 2. Import **`example-tierlist-export.zip`** via **Import .zip** on **Lists** or **Templates**, or browse and import templates and lists from external sources via the **Web** tab.
 
-## Configuration (`config.toml`)
+## Configuration
 
-On first launch, `%LocalAppData%\ez-tierlist\config.toml` is created. If you edit the file directly,  click **Reload config.toml** in **Settings** to apply changes live.
+On first launch, `%LocalAppData%\ez-tierlist\config.toml` is created. If you edit the file directly, click **Reload config.toml** in **Settings** to apply changes live.
 
 ## Building & Running from Source
 
@@ -56,5 +58,3 @@ ez-tierlist/
 └── tests/
     └── EzTierList.Core.Tests/    # xUnit unit tests for Core
 ```
-
-**Check [the wiki](https://github.com/LowComDenom/ez-tierlist/wiki) for more info.**

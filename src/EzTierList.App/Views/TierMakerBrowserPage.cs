@@ -1,419 +1,516 @@
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
 using Windows.System;
 
 namespace EzTierList.App.Views;
 
 public sealed class TierMakerBrowserPage : Page {
-    private enum BrowseMode { Featured, Categories, CategoryTemplates, Search }
-
-    private static readonly TierMakerSort[] CategorySorts = [TierMakerSort.Popular, TierMakerSort.Recent, TierMakerSort.Alphabetical];
-    private static readonly TierMakerSort[] SearchSorts = [TierMakerSort.Popular, TierMakerSort.Recent];
+    private const string HomeUrl = TierMakerParser.BaseUrl + "/";
+    private const string CategoriesUrl = TierMakerParser.BaseUrl + "/categories/";
+    private const string WebMessageType = "ez-tiermaker-extract";
 
     private readonly AppServices _svc = App.Services;
-    private readonly Button _featuredBtn, _categoriesBtn, _searchBtn, _clearBtn, _backBtn, _prevBtn, _nextBtn;
-    private readonly TextBox _searchBox, _catFilterBox;
-    private readonly ComboBox _sortCombo;
-    private readonly Grid _contextRow, _paginationRow, _loadingOverlay, _errorOverlay, _emptyOverlay;
-    private readonly TextBlock _contextLabel, _pageLabel, _loadingText, _errorText, _emptyText;
-    private readonly ScrollViewer _featuredScroll;
-    private readonly StackPanel _featuredHost;
-    private readonly Grid _categoriesPanel, _templatesPanel;
-    private readonly GridView _categoriesGrid, _templatesGrid;
+    private readonly Button _backBtn, _forwardBtn, _reloadBtn, _homeBtn, _categoriesBtn, _importBtn, _openExternalBtn;
+    private readonly TextBox _addressBox;
+    private readonly ProgressBar _loadingBar;
+    private readonly WebView2 _webView;
+    private readonly Grid _initOverlay, _errorOverlay;
+    private readonly TextBlock _errorText;
 
-    private BrowseMode _mode = BrowseMode.Featured;
-    private TierMakerCategory? _activeCategory;
-    private string _activeQuery = "";
-    private int _currentPage = 1;
-    private TierMakerSort _sort = TierMakerSort.Popular;
-    private IReadOnlyList<TierMakerCategory> _allCategories = [];
-    private CancellationTokenSource? _loadCts;
-    private int _loadGen;
-    private bool _suppressSort;
-    private Action? _retryAction;
+    private CoreWebView2? _core;
+    private bool _initialized, _disposed, _isExtracting, _addressHasFocus;
+    private string _currentUrl = HomeUrl;
+    private string? _pendingExtractId;
+    private TaskCompletionSource<string>? _pendingExtractTcs;
+    private TaskCompletionSource<bool>? _pendingNavTcs;
+    private CancellationTokenSource? _extractCts;
 
     public TierMakerBrowserPage() {
         Background = ColorHelperEx.ToBrush("#00000000");
 
-        var importUrlBtn = Ui.Btn("Import URL...", async () => {
-            if (await TierMakerImportDialog.ShowUrlPromptAsync(XamlRoot) is { } url)
-                await TierMakerImportDialog.ShowPreviewAndImportAsync(XamlRoot, _svc, url);
-        });
-        var refreshBtn = Ui.IconBtn("\uE72C", () => ReloadCurrent(forceRefresh: true), "Refresh");
-        var header = new Grid {
+        _backBtn = Ui.IconBtn("\uE72B", () => { if (_core is not null && _webView?.CanGoBack == true) _webView.GoBack(); }, "Back");
+        _forwardBtn = Ui.IconBtn("\uE72A", () => { if (_core is not null && _webView?.CanGoForward == true) _webView.GoForward(); }, "Forward");
+        _reloadBtn = Ui.IconBtn("\uE72C", () => { if (_core is not null) _webView?.Reload(); }, "Reload");
+        _homeBtn = Ui.IconBtn("\uE80F", () => NavigateTo(HomeUrl), "TierMaker Home");
+        _categoriesBtn = Ui.Btn("Categories", () => NavigateTo(CategoriesUrl), "Browse TierMaker categories");
+
+        _addressBox = new TextBox { PlaceholderText = "Search TierMaker or paste a tiermaker.com URL..." };
+        _addressBox.GotFocus += (_, _) => { _addressHasFocus = true; _addressBox.SelectAll(); };
+        _addressBox.LostFocus += (_, _) => _addressHasFocus = false;
+        _addressBox.KeyDown += (_, e) => {
+            if (e.Key != VirtualKey.Enter) return;
+            e.Handled = true;
+            HandleAddressSubmit();
+        };
+
+        _importBtn = Ui.Btn("Import This Template", () => OnImportCurrentTemplateAsync(), accent: true);
+        _importBtn.IsEnabled = false;
+        _openExternalBtn = Ui.IconBtn("\uE8A7", () => {
+            if (Uri.TryCreate(_currentUrl, UriKind.Absolute, out var uri))
+                _ = Launcher.LaunchUriAsync(uri);
+        }, "Open in external browser");
+
+        var navBar = Ui.Grid("Auto,*,Auto", colGap: 8, items: [
+            (Ui.HStack(4, _backBtn, _forwardBtn, _reloadBtn, _homeBtn, _categoriesBtn), 0, 0),
+            (_addressBox, 0, 1),
+            (Ui.HStack(6, _importBtn, _openExternalBtn), 0, 2)
+        ]);
+        navBar.Padding = new(16, 10, 16, 8);
+
+        _loadingBar = new ProgressBar { IsIndeterminate = true, Height = 3, Visibility = Visibility.Collapsed };
+
+        _webView = new WebView2 { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+        var webHost = new Grid();
+        webHost.Children.Add(_webView);
+
+        _initOverlay = new Grid {
             Children = {
-                Ui.Stack(2, Ui.Text("TierMaker", 24, bold: true), Ui.Text("Browse, search, and import templates from tiermaker.com.", 13, opacity: 0.68)),
-                Ui.HStack(8, importUrlBtn, refreshBtn).Align(HorizontalAlignment.Right, VerticalAlignment.Center)
+                Ui.Stack(12,
+                    new ProgressRing { IsActive = true, Width = 36, Height = 36 }.Align(HorizontalAlignment.Center),
+                    Ui.Text("Starting TierMaker browser...", 13, opacity: 0.72, center: true))
+                    .Align(HorizontalAlignment.Center, VerticalAlignment.Center)
             }
         };
-
-        _featuredBtn = Ui.Btn("Featured", () => { _ = LoadFeaturedAsync(); });
-        _categoriesBtn = Ui.Btn("Categories", () => { _ = LoadCategoriesAsync(); });
-        _searchBox = new TextBox { Width = 320, PlaceholderText = "Search TierMaker or paste a template URL..." };
-        _searchBox.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { e.Handled = true; _ = SubmitSearchOrUrlAsync(); } };
-        _searchBtn = Ui.Btn("Search", () => { _ = SubmitSearchOrUrlAsync(); });
-        _clearBtn = Ui.Btn("Clear", () => { _searchBox.Text = ""; _ = LoadFeaturedAsync(); });
-        _sortCombo = new ComboBox { Width = 148 };
-        _sortCombo.SelectionChanged += (_, _) => {
-            if (_suppressSort || _sortCombo.SelectedItem is not ComboBoxItem { Tag: TierMakerSort s }) return;
-            _sort = s;
-            _currentPage = 1;
-            if (_mode == BrowseMode.CategoryTemplates && _activeCategory is { } cat) _ = LoadCategoryTemplatesAsync(cat, 1, _sort);
-            else if (_mode == BrowseMode.Search && !string.IsNullOrWhiteSpace(_activeQuery)) _ = LoadSearchAsync(_activeQuery, 1, _sort);
-        };
-
-        var toolbar = new Grid {
-            Children = {
-                Ui.HStack(8, _featuredBtn, _categoriesBtn, _searchBox, _searchBtn, _clearBtn),
-                _sortCombo.Align(HorizontalAlignment.Right, VerticalAlignment.Center)
-            }
-        };
-
-        _backBtn = Ui.Btn("← Back", () => {
-            if (_mode == BrowseMode.CategoryTemplates) _ = LoadCategoriesAsync();
-            else _ = LoadFeaturedAsync();
-        });
-        _contextLabel = Ui.Text("", 14, bold: true).Align(v: VerticalAlignment.Center);
-        _contextRow = Ui.Grid("Auto,*", colGap: 10, items: [(_backBtn, 0, 0), (_contextLabel, 0, 1)]);
-
-        _featuredHost = new StackPanel { Spacing = 20, Padding = new(0, 0, 10, 12) };
-        _featuredScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _featuredHost };
-
-        _catFilterBox = new TextBox { Width = 280, PlaceholderText = "Filter categories..." };
-        _catFilterBox.TextChanged += (_, _) => RenderCategories();
-        _categoriesGrid = CreateGridView();
-        _categoriesPanel = Ui.Grid(rows: "Auto,*", rowGap: 12, items: [(_catFilterBox.Align(HorizontalAlignment.Left), 0, 0), (_categoriesGrid, 1, 0)]);
-
-        _templatesGrid = CreateGridView();
-        _prevBtn = Ui.Btn("← Previous", () => ChangePage(-1));
-        _pageLabel = Ui.Text("Page 1", 13, opacity: 0.78).Align(v: VerticalAlignment.Center);
-        _nextBtn = Ui.Btn("Next →", () => ChangePage(1));
-        _paginationRow = new Grid {
-            Children = { Ui.HStack(12, _prevBtn, _pageLabel, _nextBtn).Align(HorizontalAlignment.Center) }
-        };
-        _templatesPanel = Ui.Grid(rows: "*,Auto", rowGap: 12, items: [(_templatesGrid, 0, 0), (_paginationRow, 1, 0)]);
-
-        _loadingText = Ui.Text("Loading...", 13, opacity: 0.72, center: true);
-        _loadingOverlay = new Grid {
-            Children = { Ui.Stack(12, new ProgressRing { IsActive = true, Width = 36, Height = 36 }.Align(HorizontalAlignment.Center), _loadingText)
-                .Align(HorizontalAlignment.Center, VerticalAlignment.Center) }
-        };
+        webHost.Children.Add(_initOverlay);
 
         _errorText = Ui.Text("", 13, wrap: true, center: true);
         _errorOverlay = new Grid {
-            Children = { Ui.Border(Ui.Stack(12,
-                Ui.Icon("\uEA39", 28).Align(HorizontalAlignment.Center, opacity: 0.75),
-                Ui.Text("Could not load TierMaker", 16, bold: true, center: true),
-                _errorText,
-                Ui.Btn("Retry", () => _retryAction?.Invoke(), accent: true).Align(HorizontalAlignment.Center)
-            ), "EzCardBorderStyle", new(28)).Align(HorizontalAlignment.Center, VerticalAlignment.Center) }
+            Visibility = Visibility.Collapsed,
+            Children = {
+                Ui.Border(Ui.Stack(12,
+                    Ui.Icon("\uEA39", 28).Align(HorizontalAlignment.Center, opacity: 0.75),
+                    Ui.Text("Built-in browser unavailable", 16, bold: true, center: true),
+                    _errorText,
+                    new HyperlinkButton {
+                        Content = "Download Microsoft Edge WebView2 Runtime",
+                        NavigateUri = new Uri("https://developer.microsoft.com/en-us/microsoft-edge/webview2/"),
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    }
+                ), "EzCardBorderStyle", new(28)).Align(HorizontalAlignment.Center, VerticalAlignment.Center)
+            }
         };
+        webHost.Children.Add(_errorOverlay);
 
-        _emptyText = Ui.Text("No templates found.", 14, opacity: 0.68, center: true);
-        _emptyOverlay = new Grid {
-            Children = { Ui.Stack(10, _emptyText, Ui.Btn("Back to Featured", () => { _ = LoadFeaturedAsync(); }).Align(HorizontalAlignment.Center))
-                .Align(HorizontalAlignment.Center, VerticalAlignment.Center) }
-        };
+        var browserCard = Ui.Border(webHost, "EzCardBorderStyle", radius: 8);
+        browserCard.Margin = new(16, 0, 16, 16);
 
-        var contentHost = new Grid {
-            Children = { _featuredScroll, _categoriesPanel, _templatesPanel, _loadingOverlay, _errorOverlay, _emptyOverlay }
-        };
-
-        var root = Ui.Grid(rows: "Auto,Auto,Auto,*", rowGap: 14, items: [(header, 0, 0), (toolbar, 1, 0), (_contextRow, 2, 0), (contentHost, 3, 0)]);
-        root.Padding = new(24, 18, 24, 24);
-        Content = root;
+        Content = Ui.Grid(rows: "Auto,Auto,*", items: [(navBar, 0, 0), (_loadingBar, 1, 0), (browserCard, 2, 0)]);
 
         SyncChrome();
-        Loaded += (_, _) => { if (_featuredHost.Children.Count == 0 && _allCategories.Count == 0) _ = LoadFeaturedAsync(); };
-        Unloaded += (_, _) => CancelPending();
+        Loaded += async (_, _) => await EnsureInitializedAsync();
+        Unloaded += (_, _) => Cleanup();
     }
 
-    private CancellationToken BeginLoad(out int gen, string loadingMsg, Action retry) {
-        CancelPending();
-        _loadCts = new();
-        gen = ++_loadGen;
-        _retryAction = retry;
-        _loadingText.Text = loadingMsg;
-        _loadingOverlay.Visibility = Visibility.Visible;
-        _errorOverlay.Visibility = Visibility.Collapsed;
-        _emptyOverlay.Visibility = Visibility.Collapsed;
-        _featuredScroll.Visibility = _categoriesPanel.Visibility = _templatesPanel.Visibility = Visibility.Collapsed;
-        return _loadCts.Token;
+    private async Task EnsureInitializedAsync() {
+        if (_initialized || _disposed) return;
+        _initialized = true;
+
+        try {
+            var userDataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ez-tierlist", "webview2");
+            Directory.CreateDirectory(userDataDir);
+
+            var env = await CoreWebView2Environment.CreateWithOptionsAsync("", userDataDir, new CoreWebView2EnvironmentOptions());
+            await _webView.EnsureCoreWebView2Async(env);
+            if (_disposed) return;
+
+            _core = _webView.CoreWebView2;
+            _core.Settings.AreDefaultContextMenusEnabled = true;
+            _core.Settings.IsStatusBarEnabled = false;
+            ApplyThemeToWebView();
+
+            _svc.ConfigChanged += OnConfigChanged;
+            _core.NavigationStarting += OnNavigationStarting;
+            _core.NavigationCompleted += OnNavigationCompleted;
+            _core.SourceChanged += OnSourceChanged;
+            _core.NewWindowRequested += OnNewWindowRequested;
+            _core.WebMessageReceived += OnWebMessageReceived;
+
+            _initOverlay.Visibility = Visibility.Collapsed;
+            _core.Navigate(HomeUrl);
+        }
+        catch (Exception ex) {
+            _initOverlay.Visibility = Visibility.Collapsed;
+            _errorText.Text = $"Could not initialize Microsoft Edge WebView2 ({ex.Message}).";
+            _errorOverlay.Visibility = Visibility.Visible;
+        }
     }
 
-    private void CancelPending() {
-        _loadCts?.Cancel();
-        _loadCts?.Dispose();
-        _loadCts = null;
+    private void OnConfigChanged(object? sender, EventArgs e) =>
+        DispatcherQueue.TryEnqueue(ApplyThemeToWebView);
+
+    private void ApplyThemeToWebView() {
+        if (_core?.Profile is not { } profile) return;
+        profile.PreferredColorScheme = _svc.GetRequestedTheme() switch {
+            ElementTheme.Dark => CoreWebView2PreferredColorScheme.Dark,
+            ElementTheme.Light => CoreWebView2PreferredColorScheme.Light,
+            _ => CoreWebView2PreferredColorScheme.Auto
+        };
     }
 
-    private bool IsCurrent(int gen, CancellationToken ct) => gen == _loadGen && !ct.IsCancellationRequested;
+    private void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args) {
+        if (!IsAllowedBrowserNavigation(args.Uri)) {
+            args.Cancel = true;
+            return;
+        }
+        _loadingBar.Visibility = Visibility.Visible;
+        SyncChrome();
+    }
+
+    private void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args) {
+        _loadingBar.Visibility = Visibility.Collapsed;
+        _currentUrl = sender.Source ?? _currentUrl;
+        SyncChrome();
+        _pendingNavTcs?.TrySetResult(args.IsSuccess);
+    }
+
+    private void OnSourceChanged(CoreWebView2 sender, CoreWebView2SourceChangedEventArgs args) {
+        _currentUrl = sender.Source ?? _currentUrl;
+        SyncChrome();
+    }
+
+    private void OnNewWindowRequested(CoreWebView2 sender, CoreWebView2NewWindowRequestedEventArgs args) {
+        args.Handled = true;
+        if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) && TierMakerParser.IsAllowedTierMakerUri(uri))
+            sender.Navigate(uri.AbsoluteUri);
+    }
+
+    private void OnWebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs args) {
+        if (!Uri.TryCreate(args.Source, UriKind.Absolute, out var src) || !TierMakerParser.IsAllowedTierMakerUri(src))
+            return;
+
+        try {
+            var raw = args.TryGetWebMessageAsString();
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
+            if (!root.TryGetProperty("type", out var tProp) || tProp.GetString() != WebMessageType) return;
+            if (!root.TryGetProperty("requestId", out var idProp) || idProp.GetString() != _pendingExtractId) return;
+            _pendingExtractTcs?.TrySetResult(raw);
+        }
+        catch { }
+    }
+
+    private void NavigateTo(string url) {
+        if (_core is null) return;
+        if (TierMakerParser.ResolveUrl(url) is { } resolved)
+            _core.Navigate(resolved);
+    }
+
+    private void HandleAddressSubmit() {
+        var input = _addressBox.Text.Trim();
+        if (input.Length == 0) { NavigateTo(HomeUrl); return; }
+
+        var looksLikeUrl = input.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith('/')
+            || input.StartsWith("tiermaker.com", StringComparison.OrdinalIgnoreCase)
+            || input.StartsWith("www.tiermaker.com", StringComparison.OrdinalIgnoreCase);
+
+        if (looksLikeUrl) {
+            var candidate = input.StartsWith("tiermaker.com", StringComparison.OrdinalIgnoreCase)
+                || input.StartsWith("www.tiermaker.com", StringComparison.OrdinalIgnoreCase)
+                ? "https://" + input
+                : input;
+            if (TierMakerParser.ResolveUrl(candidate) is { } resolved) {
+                NavigateTo(resolved);
+                return;
+            }
+            _svc.Notify("TierMaker URLs only", "Please enter a tiermaker.com link or a search term.", InfoBarSeverity.Warning);
+            return;
+        }
+
+        NavigateTo($"{TierMakerParser.BaseUrl}/search/?q={Uri.EscapeDataString(input)}");
+    }
 
     private void SyncChrome() {
-        _featuredBtn.Style = Ui.Styled(_mode == BrowseMode.Featured ? "AccentButtonStyle" : "DefaultButtonStyle");
-        _categoriesBtn.Style = Ui.Styled(_mode == BrowseMode.Categories ? "AccentButtonStyle" : "DefaultButtonStyle");
-        _clearBtn.Visibility = Ui.Vis(_mode is BrowseMode.CategoryTemplates or BrowseMode.Search);
-        _contextRow.Visibility = Ui.Vis(_mode is BrowseMode.CategoryTemplates or BrowseMode.Search);
+        _backBtn.IsEnabled = _core is not null && _webView.CanGoBack;
+        _forwardBtn.IsEnabled = _core is not null && _webView.CanGoForward;
+        _reloadBtn.IsEnabled = _core is not null;
+        _homeBtn.IsEnabled = _core is not null;
+        _categoriesBtn.IsEnabled = _core is not null;
+        if (!_addressHasFocus) _addressBox.Text = _currentUrl;
 
-        var showSort = _mode is BrowseMode.CategoryTemplates or BrowseMode.Search;
-        _sortCombo.Visibility = Ui.Vis(showSort);
-        if (showSort) {
-            var options = _mode == BrowseMode.CategoryTemplates ? CategorySorts : SearchSorts;
-            if (!options.Contains(_sort)) _sort = TierMakerSort.Popular;
-            _suppressSort = true;
+        var onTemplate = TierMakerParser.TryExtractSlugFromInput(_currentUrl, out _, out _);
+        _importBtn.IsEnabled = _core is not null && onTemplate && !_isExtracting;
+        _importBtn.Content = _isExtracting ? "Extracting..." : "Import This Template";
+        ToolTipService.SetToolTip(_importBtn, onTemplate
+            ? "Import this TierMaker template into EzTierList"
+            : "Navigate to any TierMaker template page (/create/...) to import it");
+    }
+
+    private async Task OnImportCurrentTemplateAsync() {
+        if (_core is null || _isExtracting) return;
+        _isExtracting = true;
+        _extractCts?.Dispose();
+        _extractCts = new(TimeSpan.FromSeconds(15));
+        var ct = _extractCts.Token;
+        SyncChrome();
+
+        try {
+            var rawMsg = await RunExtractionAsync(ct);
+            using var msgDoc = JsonDocument.Parse(rawMsg);
+            var root = msgDoc.RootElement;
+
+            if (root.TryGetProperty("redirectToCreateUrl", out var redirProp) && redirProp.ValueKind == JsonValueKind.String) {
+                var createUrl = TierMakerParser.ResolveUrl(redirProp.GetString());
+                if (createUrl is null) throw new InvalidDataException("Could not locate the template's /create/ page.");
+                await NavigateAndWaitAsync(createUrl, ct);
+                rawMsg = await RunExtractionAsync(ct);
+                using var msgDoc2 = JsonDocument.Parse(rawMsg);
+                await OpenPreviewFromMessageAsync(msgDoc2.RootElement);
+                return;
+            }
+
+            await OpenPreviewFromMessageAsync(root);
+        }
+        catch (OperationCanceledException) {
+            if (!_disposed)
+                _svc.Notify("Extraction timed out", "The TierMaker page took too long to respond. Wait for the page to finish loading and try again.", InfoBarSeverity.Warning);
+        }
+        catch (Exception ex) {
+            if (!_disposed)
+                _svc.Notify("Could not extract template", ex.Message, InfoBarSeverity.Error);
+        }
+        finally {
+            _isExtracting = false;
+            _pendingExtractId = null;
+            _pendingExtractTcs = null;
+            _pendingNavTcs = null;
+            if (!_disposed) SyncChrome();
+        }
+    }
+
+    private async Task OpenPreviewFromMessageAsync(JsonElement msgRoot) {
+        if (!msgRoot.TryGetProperty("ok", out var okProp) || !okProp.GetBoolean()) {
+            var err = msgRoot.TryGetProperty("error", out var ep) ? ep.GetString() : "Extraction failed.";
+            throw new InvalidDataException(err ?? "Extraction failed.");
+        }
+        if (!msgRoot.TryGetProperty("payload", out var payloadProp) || payloadProp.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("The TierMaker page did not return template details.");
+
+        var details = TierMakerParser.ParseExtractedPageJson(payloadProp.GetRawText());
+        if (details.ImageUrls.Count == 0)
+            throw new InvalidDataException("No starter images were found on this page yet. Wait for the images to load and try again.");
+
+        await TierMakerImportDialog.ShowPreviewAndImportAsync(XamlRoot, _svc, details);
+    }
+
+    private async Task<string> RunExtractionAsync(CancellationToken ct) {
+        var reqId = Guid.NewGuid().ToString("N");
+        var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingExtractId = reqId;
+        _pendingExtractTcs = tcs;
+
+        var script = BuildExtractScript(reqId);
+        await _core!.ExecuteScriptAsync(script);
+        return await tcs.Task.WaitAsync(ct);
+    }
+
+    private async Task NavigateAndWaitAsync(string url, CancellationToken ct) {
+        var navTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingNavTcs = navTcs;
+        _core!.Navigate(url);
+        await navTcs.Task.WaitAsync(ct);
+        // Allow inline scripts to initialize before extraction.
+        await Task.Delay(350, ct);
+    }
+
+    private static bool IsAllowedBrowserNavigation(string? rawUrl) {
+        if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+        if (rawUrl.Equals("about:blank", StringComparison.OrdinalIgnoreCase)
+            || rawUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            || rawUrl.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) {
+            return true;
+        }
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri)) return false;
+        return TierMakerParser.IsAllowedTierMakerUri(uri)
+            || uri.Host.Equals("cloudflare.com", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.EndsWith(".cloudflare.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void Cleanup() {
+        if (_disposed) return;
+        _disposed = true;
+        _svc.ConfigChanged -= OnConfigChanged;
+        _extractCts?.Cancel();
+        _extractCts?.Dispose();
+        _extractCts = null;
+        _pendingExtractTcs?.TrySetCanceled();
+        _pendingNavTcs?.TrySetCanceled();
+        if (_core is not null) {
+            _core.NavigationStarting -= OnNavigationStarting;
+            _core.NavigationCompleted -= OnNavigationCompleted;
+            _core.SourceChanged -= OnSourceChanged;
+            _core.NewWindowRequested -= OnNewWindowRequested;
+            _core.WebMessageReceived -= OnWebMessageReceived;
+            _core = null;
+        }
+        try { _webView.Close(); } catch { }
+    }
+
+    private static string BuildExtractScript(string requestId) {
+        var idJson = JsonSerializer.Serialize(requestId);
+        return $$"""
+        (async () => {
+            const requestId = {{idJson}};
+            const post = (obj) => window.chrome.webview.postMessage(JSON.stringify(obj));
             try {
-                _sortCombo.Items.Clear();
-                var selIdx = 0;
-                for (var i = 0; i < options.Length; i++) {
-                    _sortCombo.Items.Add(new ComboBoxItem { Content = options[i].ToString(), Tag = options[i] });
-                    if (options[i] == _sort) selIdx = i;
+                if (!document.querySelector('#tier-container')) {
+                    const createLink = Array.from(document.querySelectorAll('a[href*="/create/"]'))
+                        .map(a => a.getAttribute('href') || '')
+                        .find(h => {
+                            try {
+                                const u = new URL(h, location.origin);
+                                return /^\/create\/[^/?#]+/.test(u.pathname);
+                            } catch { return false; }
+                        });
+                    if (createLink) {
+                        post({ type: '{{WebMessageType}}', requestId, ok: true, redirectToCreateUrl: new URL(createLink, location.origin).href });
+                        return;
+                    }
+                    post({ type: '{{WebMessageType}}', requestId, ok: false, error: 'Navigate to a TierMaker template page (/create/...) before importing.' });
+                    return;
                 }
-                _sortCombo.SelectedIndex = selIdx;
-            }
-            finally { _suppressSort = false; }
-        }
-    }
 
-    private void ReloadCurrent(bool forceRefresh) {
-        switch (_mode) {
-            case BrowseMode.Featured: _ = LoadFeaturedAsync(forceRefresh); break;
-            case BrowseMode.Categories: _ = LoadCategoriesAsync(forceRefresh); break;
-            case BrowseMode.CategoryTemplates when _activeCategory is { } c: _ = LoadCategoryTemplatesAsync(c, _currentPage, _sort); break;
-            case BrowseMode.Search when !string.IsNullOrWhiteSpace(_activeQuery): _ = LoadSearchAsync(_activeQuery, _currentPage, _sort); break;
-        }
-    }
+                const meta = (key) => {
+                    const el = document.querySelector(`meta[property="${key}"], meta[name="${key}"]`);
+                    return el ? (el.getAttribute('content') || '') : '';
+                };
 
-    private void ChangePage(int delta) {
-        var next = Math.Max(1, _currentPage + delta);
-        if (next == _currentPage) return;
-        if (_mode == BrowseMode.CategoryTemplates && _activeCategory is { } cat) _ = LoadCategoryTemplatesAsync(cat, next, _sort);
-        else if (_mode == BrowseMode.Search && !string.IsNullOrWhiteSpace(_activeQuery)) _ = LoadSearchAsync(_activeQuery, next, _sort);
-    }
+                const title = (document.querySelector('h1')?.textContent || '').trim();
+                const ogTitle = meta('og:title');
+                const description = meta('description') || meta('og:description');
+                const coverImageUrl = meta('og:image');
 
-    private async Task SubmitSearchOrUrlAsync() {
-        var input = _searchBox.Text.Trim();
-        if (input.Length == 0) { await LoadFeaturedAsync(); return; }
-
-        if (TierMakerParser.TryExtractSlugFromInput(input, out _)) {
-            await TierMakerImportDialog.ShowPreviewAndImportAsync(XamlRoot, _svc, input);
-            return;
-        }
-
-        _sort = TierMakerSort.Popular;
-        await LoadSearchAsync(input, 1, _sort);
-    }
-
-    private async Task LoadFeaturedAsync(bool forceRefresh = false) {
-        _mode = BrowseMode.Featured;
-        _activeCategory = null;
-        _activeQuery = "";
-        SyncChrome();
-
-        var ct = BeginLoad(out var gen, "Loading featured templates from TierMaker...", () => { _ = LoadFeaturedAsync(true); });
-        try {
-            var home = await _svc.TierMaker.GetHomePageAsync(forceRefresh, ct);
-            if (!IsCurrent(gen, ct)) return;
-
-            _featuredHost.Children.Clear();
-            if (home.FeaturedCategories.Count > 0) {
-                var pills = new EzWrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
-                foreach (var cat in home.FeaturedCategories) {
-                    var local = cat;
-                    pills.Children.Add(Ui.Btn(local.Name, () => { _sort = TierMakerSort.Popular; _ = LoadCategoryTemplatesAsync(local, 1, _sort); }, pad: new(12, 5, 12, 5)));
+                let category = '';
+                const bcLink = document.querySelector('#breadcrumbs a[href*="/categories/"]');
+                if (bcLink) category = (bcLink.textContent || '').trim();
+                if (!category) {
+                    for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+                        try {
+                            const j = JSON.parse(s.textContent || '{}');
+                            if (j['@type'] === 'BreadcrumbList' && Array.isArray(j.itemListElement)) {
+                                const first = j.itemListElement.find(x => x.position === 1);
+                                if (first && first.name) { category = String(first.name).trim(); break; }
+                            }
+                        } catch {}
+                    }
                 }
-                _featuredHost.Children.Add(Ui.Stack(8, Ui.Text("Featured Categories", 15, bold: true), pills));
+
+                const tiers = Array.from(document.querySelectorAll('#tier-container .tier-row .label-holder')).map(el => ({
+                    name: (el.querySelector('.label')?.textContent || el.textContent || '').trim(),
+                    color: getComputedStyle(el).backgroundColor || ''
+                }));
+
+                let hasAutoWidth = false;
+                let cssW = 0, cssH = 0;
+                for (const st of document.querySelectorAll('style')) {
+                    const txt = st.textContent || '';
+                    if (!/\.character\b/i.test(txt)) continue;
+                    const rules = txt.match(/\.character\b[^{]*\{[^}]*\}/gi) || [];
+                    for (const r of rules) {
+                        if (/width\s*:\s*auto/i.test(r)) hasAutoWidth = true;
+                        const wm = r.match(/width\s*:\s*(\d+(?:\.\d+)?)px/i);
+                        const hm = r.match(/height\s*:\s*(\d+(?:\.\d+)?)px/i);
+                        if (wm) cssW = parseFloat(wm[1]);
+                        if (hm) cssH = parseFloat(hm[1]);
+                    }
+                }
+                let aspectHint = 'auto';
+                if (!hasAutoWidth) {
+                    let w = cssW, h = cssH;
+                    if (!(w > 0 && h > 0)) {
+                        const sample = document.querySelector('.character');
+                        if (sample) {
+                            const rect = sample.getBoundingClientRect();
+                            if (rect.width > 0 && rect.height > 0) { w = rect.width; h = rect.height; }
+                        }
+                    }
+                    if (w > 0 && h > 0) {
+                        const ratio = w / h;
+                        if (ratio >= 0.88 && ratio <= 1.12) aspectHint = 'square';
+                        else if (ratio > 1.15) aspectHint = 'landscape';
+                        else if (ratio < 0.85) aspectHint = 'portrait';
+                    }
+                }
+
+                let baseImagePath = (typeof window.baseTierImagePath === 'string') ? window.baseTierImagePath : '';
+                let dateLastEdited = (typeof window.dateLastEdited === 'string') ? window.dateLastEdited : '';
+                let slug = '';
+                let variation = '';
+                for (const sc of document.querySelectorAll('script:not([src])')) {
+                    const t = sc.textContent || '';
+                    if (!baseImagePath) {
+                        const bm = t.match(/baseTierImagePath\s*=\s*["']([^"']+)["']/i);
+                        if (bm) baseImagePath = bm[1];
+                    }
+                    if (!dateLastEdited) {
+                        const dm = t.match(/dateLastEdited\s*=\s*["']([^"']*)["']/i);
+                        if (dm) dateLastEdited = dm[1];
+                    }
+                    if (!slug) {
+                        const im = t.match(/tierSystem\.initList\(\s*["'][^"']*["']\s*,\s*["']([^"']+)["'](?:\s*,\s*["']([^"']*)["'])?\s*\)/i);
+                        if (im) { slug = im[1]; variation = im[2] || ''; }
+                    }
+                }
+                if (!slug) {
+                    const pm = location.pathname.match(/^\/create\/([^/?#]+)/i);
+                    if (pm) slug = decodeURIComponent(pm[1]);
+                }
+
+                const domImages = [];
+                const seen = new Set();
+                for (const el of document.querySelectorAll('#create-image-carousel .character, #tier-container .tier .character')) {
+                    let src = el.querySelector('img.draggable-filler')?.getAttribute('src') || '';
+                    if (!src) {
+                        const bg = el.style?.backgroundImage || getComputedStyle(el).backgroundImage || '';
+                        const bm = bg.match(/url\(\s*["']?([^"')]+)["']?\s*\)/i);
+                        if (bm) src = bm[1];
+                    }
+                    if (!src || src.startsWith('data:')) continue;
+                    try {
+                        const abs = new URL(src, location.origin).href;
+                        if (!seen.has(abs)) { seen.add(abs); domImages.push(abs); }
+                    } catch {}
+                }
+
+                let templatesV2Json = '';
+                if (slug) {
+                    try {
+                        const apiUrl = `/api/?type=templates-v2&id=${encodeURIComponent(slug)}&lastEdited=${encodeURIComponent(dateLastEdited)}&variation=${encodeURIComponent(variation)}`;
+                        const resp = await fetch(apiUrl, { credentials: 'same-origin' });
+                        if (resp.ok) templatesV2Json = await resp.text();
+                    } catch {}
+                }
+
+                post({
+                    type: '{{WebMessageType}}',
+                    requestId,
+                    ok: true,
+                    payload: {
+                        url: location.href,
+                        slug,
+                        title,
+                        ogTitle,
+                        description,
+                        category,
+                        coverImageUrl,
+                        baseImagePath,
+                        dateLastEdited,
+                        variation,
+                        aspectHint,
+                        tiers,
+                        domImages,
+                        templatesV2Json
+                    }
+                });
+            } catch (err) {
+                post({ type: '{{WebMessageType}}', requestId, ok: false, error: String(err) });
             }
-
-            foreach (var section in home.Sections) {
-                var localCat = new TierMakerCategory(section.CategorySlug, section.CategoryName, null);
-                var seeAll = Ui.Btn("See all →", () => { _sort = TierMakerSort.Popular; _ = LoadCategoryTemplatesAsync(localCat, 1, _sort); }, pad: new(10, 4, 10, 4))
-                    .Align(HorizontalAlignment.Right, VerticalAlignment.Center);
-                var secHdr = new Grid { Children = { Ui.Text(section.CategoryName, 16, bold: true).Align(v: VerticalAlignment.Center), seeAll } };
-                var wrap = new EzWrapPanel { HorizontalSpacing = 12, VerticalSpacing = 12 };
-                foreach (var card in section.Templates) wrap.Children.Add(BuildTemplateCard(card, ct));
-                _featuredHost.Children.Add(Ui.Stack(10, secHdr, wrap));
-            }
-
-            _loadingOverlay.Visibility = Visibility.Collapsed;
-            if (home.FeaturedCategories.Count == 0 && home.Sections.Count == 0) {
-                _emptyText.Text = "No featured templates were found.";
-                _emptyOverlay.Visibility = Visibility.Visible;
-            }
-            else {
-                _featuredScroll.Visibility = Visibility.Visible;
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) {
-            if (!IsCurrent(gen, ct)) return;
-            ShowError(ex.Message);
-        }
-    }
-
-    private async Task LoadCategoriesAsync(bool forceRefresh = false) {
-        _mode = BrowseMode.Categories;
-        _activeCategory = null;
-        SyncChrome();
-
-        var ct = BeginLoad(out var gen, "Loading TierMaker categories...", () => { _ = LoadCategoriesAsync(true); });
-        try {
-            _allCategories = await _svc.TierMaker.GetCategoriesAsync(forceRefresh, ct);
-            if (!IsCurrent(gen, ct)) return;
-
-            _catFilterBox.PlaceholderText = $"Filter {_allCategories.Count} categories...";
-            _loadingOverlay.Visibility = Visibility.Collapsed;
-            _categoriesPanel.Visibility = Visibility.Visible;
-            RenderCategories();
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) {
-            if (!IsCurrent(gen, ct)) return;
-            ShowError(ex.Message);
-        }
-    }
-
-    private void RenderCategories() {
-        var q = _catFilterBox.Text.Trim();
-        var filtered = string.IsNullOrEmpty(q)
-            ? _allCategories
-            : _allCategories.Where(c => c.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || c.Slug.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        var ct = _loadCts?.Token ?? CancellationToken.None;
-        _categoriesGrid.ItemsSource = filtered.Select(c => BuildCategoryCard(c, ct)).ToList();
-    }
-
-    private async Task LoadCategoryTemplatesAsync(TierMakerCategory cat, int page, TierMakerSort sort) {
-        _mode = BrowseMode.CategoryTemplates;
-        _activeCategory = cat;
-        _currentPage = Math.Max(1, page);
-        _sort = sort;
-        _contextLabel.Text = $"Category: {cat.Name}";
-        SyncChrome();
-
-        var ct = BeginLoad(out var gen, $"Loading {cat.Name} templates...", () => { _ = LoadCategoryTemplatesAsync(cat, _currentPage, _sort); });
-        try {
-            var res = await _svc.TierMaker.GetCategoryTemplatesAsync(cat.Slug, _currentPage, _sort, ct);
-            if (!IsCurrent(gen, ct)) return;
-            ShowBrowseResult(res, $"Category: {cat.Name}", $"No templates found in \"{cat.Name}\".", ct);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) {
-            if (!IsCurrent(gen, ct)) return;
-            ShowError(ex.Message);
-        }
-    }
-
-    private async Task LoadSearchAsync(string query, int page, TierMakerSort sort) {
-        _mode = BrowseMode.Search;
-        _activeQuery = query;
-        _activeCategory = null;
-        _currentPage = Math.Max(1, page);
-        _sort = sort;
-        _contextLabel.Text = $"Search: \"{query}\"";
-        SyncChrome();
-
-        var ct = BeginLoad(out var gen, $"Searching TierMaker for \"{query}\"...", () => { _ = LoadSearchAsync(query, _currentPage, _sort); });
-        try {
-            var res = await _svc.TierMaker.SearchTemplatesAsync(query, _currentPage, _sort, ct);
-            if (!IsCurrent(gen, ct)) return;
-            ShowBrowseResult(res, $"Search: \"{query}\"", $"No templates matched \"{query}\".", ct);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) {
-            if (!IsCurrent(gen, ct)) return;
-            ShowError(ex.Message);
-        }
-    }
-
-    private void ShowBrowseResult(TierMakerBrowsePage res, string label, string emptyMsg, CancellationToken ct) {
-        _loadingOverlay.Visibility = Visibility.Collapsed;
-        _contextLabel.Text = res.Templates.Count > 0 ? $"{label} · {res.Templates.Count} on this page" : label;
-
-        if (res.Templates.Count == 0) {
-            _emptyText.Text = emptyMsg;
-            _emptyOverlay.Visibility = Visibility.Visible;
-            return;
-        }
-
-        _templatesGrid.ItemsSource = res.Templates.Select(card => BuildTemplateCard(card, ct)).ToList();
-        _prevBtn.IsEnabled = res.HasPreviousPage;
-        _nextBtn.IsEnabled = res.HasNextPage;
-        _pageLabel.Text = res.TotalPages is > 0 ? $"Page {res.Page} of {res.TotalPages:N0}" : $"Page {res.Page}";
-        _paginationRow.Visibility = Ui.Vis(res.HasPreviousPage || res.HasNextPage || res.Page > 1);
-        _templatesPanel.Visibility = Visibility.Visible;
-    }
-
-    private void ShowError(string message) {
-        _loadingOverlay.Visibility = Visibility.Collapsed;
-        _errorText.Text = message;
-        _errorOverlay.Visibility = Visibility.Visible;
-    }
-
-    private Border BuildTemplateCard(TierMakerTemplateCard card, CancellationToken ct) {
-        var img = new Image { Stretch = Stretch.UniformToFill };
-        var ph = Ui.Icon("\uEB9F", 24).Align(HorizontalAlignment.Center, VerticalAlignment.Center, opacity: 0.35);
-        var banner = new Grid { Height = 128, Children = { ph, img } };
-        if (!TierMakerParser.IsPlaceholderThumbnail(card.ThumbnailUrl))
-            _ = LoadThumbAsync(card.ThumbnailUrl, 360, TierMakerParser.BaseUrl, img, ph, ct);
-
-        if (card.ImageCount is { } cnt) {
-            var badgeTxt = Ui.Text($"{cnt:N0} imgs", 10, bold: true);
-            badgeTxt.Foreground = ColorHelperEx.ToBrush("#FFFFFF");
-            banner.Children.Add(Ui.Border(badgeTxt, pad: new(6, 2, 6, 2), radius: 4, bg: ColorHelperEx.ToBrush("#CC18181B"))
-                .Align(HorizontalAlignment.Right, VerticalAlignment.Top, new(6)));
-        }
-
-        var bannerBox = Ui.Border(banner, "EzSecondaryCardBorderStyle", radius: 6);
-        bannerBox.Clip = new RectangleGeometry { Rect = new(0, 0, 256, 128) };
-
-        var title = Ui.Text(card.Title, 13, bold: true, wrap: true, maxLines: 2, trim: true);
-        ToolTipService.SetToolTip(title, card.Title);
-
-        var importBtn = Ui.Btn("Preview & Import", () => TierMakerImportDialog.ShowPreviewAndImportAsync(XamlRoot, _svc, card.TemplateUrl, card), accent: true, stretch: true);
-        var openBtn = Ui.IconBtn("\uE8A7", () => {
-            if (Uri.TryCreate(card.TemplateUrl, UriKind.Absolute, out var uri))
-                _ = Launcher.LaunchUriAsync(uri);
-        }, "Open on tiermaker.com", iconSize: 13, pad: new(8, 6, 8, 6));
-
-        var actions = Ui.Grid("*,Auto", colGap: 6, items: [(importBtn, 0, 0), (openBtn, 0, 1)]);
-        return Ui.Border(Ui.Grid(rows: "Auto,*,Auto", rowGap: 8, items: [(bannerBox, 0, 0), (title, 1, 0), (actions, 2, 0)]),
-            "EzCardBorderStyle", pad: new(12), w: 280, h: 236);
-    }
-
-    private Border BuildCategoryCard(TierMakerCategory cat, CancellationToken ct) {
-        var img = new Image { Stretch = Stretch.UniformToFill };
-        var ph = Ui.Icon("\uE8F1", 22).Align(HorizontalAlignment.Center, VerticalAlignment.Center, opacity: 0.35);
-        var banner = new Grid { Height = 96, Children = { ph, img } };
-        if (!TierMakerParser.IsPlaceholderThumbnail(cat.ThumbnailUrl))
-            _ = LoadThumbAsync(cat.ThumbnailUrl, 300, $"{TierMakerParser.BaseUrl}/categories/", img, ph, ct);
-
-        var bannerBox = Ui.Border(banner, "EzSecondaryCardBorderStyle", radius: 6);
-        bannerBox.Clip = new RectangleGeometry { Rect = new(0, 0, 186, 96) };
-
-        var name = Ui.Text(cat.Name, 13, bold: true, wrap: true, maxLines: 2, trim: true, center: true)
-            .Align(HorizontalAlignment.Center, VerticalAlignment.Center);
-        var card = Ui.Border(Ui.Grid(rows: "Auto,*", rowGap: 8, items: [(bannerBox, 0, 0), (name, 1, 0)]),
-            "EzCardBorderStyle", pad: new(11), w: 210, h: 158);
-        card.Tapped += (_, _) => { _sort = TierMakerSort.Popular; _ = LoadCategoryTemplatesAsync(cat, 1, _sort); };
-        ToolTipService.SetToolTip(card, $"Browse {cat.Name}");
-        return card;
-    }
-
-    private async Task LoadThumbAsync(string? url, int decodeWidth, string referer, Image img, UIElement placeholder, CancellationToken ct) {
-        if (await _svc.RemoteImages.GetThumbnailAsync(url, decodeWidth, referer, ct) is { } src && !ct.IsCancellationRequested) {
-            img.Source = src;
-            placeholder.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private static GridView CreateGridView() {
-        var gv = new GridView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = false };
-        var itemStyle = new Style(typeof(GridViewItem));
-        foreach (var (dp, val) in new (DependencyProperty, object)[] {
-            (MarginProperty, new Thickness(0, 0, 12, 12)),
-            (PaddingProperty, new Thickness(0)),
-            (HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
-            (VerticalContentAlignmentProperty, VerticalAlignment.Stretch)
-        }) itemStyle.Setters.Add(new Setter(dp, val));
-        gv.ItemContainerStyle = itemStyle;
-        return gv;
+        })();
+        """;
     }
 }

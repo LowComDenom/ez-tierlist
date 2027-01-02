@@ -69,6 +69,15 @@ public static partial class TierMakerParser {
     [GeneratedRegex(@"background(?:-color)?\s*:\s*(?<hex>#[0-9a-fA-F]{6})", RegexOptions.IgnoreCase)]
     private static partial Regex InlineBgHexRegex();
 
+    [GeneratedRegex(@"^#(?<r>[0-9a-fA-F])(?<g>[0-9a-fA-F])(?<b>[0-9a-fA-F])$")]
+    private static partial Regex ShortHexColorRegex();
+
+    [GeneratedRegex(@"^#(?<hex>[0-9a-fA-F]{6})$")]
+    private static partial Regex FullHexColorRegex();
+
+    [GeneratedRegex(@"^rgba?\(\s*(?<r>\d+(?:\.\d+)?)\s*[,\s]\s*(?<g>\d+(?:\.\d+)?)\s*[,\s]\s*(?<b>\d+(?:\.\d+)?)(?:\s*[,/]\s*(?<a>\d*(?:\.\d+)?%?))?\s*\)$", RegexOptions.IgnoreCase)]
+    private static partial Regex RgbColorRegex();
+
     [GeneratedRegex(@"<style[^>]*>(?<css>[\s\S]*?)</style>", RegexOptions.IgnoreCase)]
     private static partial Regex StyleBlockRegex();
 
@@ -391,6 +400,164 @@ public static partial class TierMakerParser {
         }
 
         return results;
+    }
+
+    public static bool TryParseCssColorToHex(string? cssColor, out string hex) {
+        hex = "";
+        if (string.IsNullOrWhiteSpace(cssColor)) return false;
+        var s = cssColor.Trim();
+
+        if (FullHexColorRegex().Match(s) is { Success: true } full) {
+            hex = "#" + full.Groups["hex"].Value.ToUpperInvariant();
+            return true;
+        }
+        if (ShortHexColorRegex().Match(s) is { Success: true } sh) {
+            var (r, g, b) = (sh.Groups["r"].Value.ToUpperInvariant(), sh.Groups["g"].Value.ToUpperInvariant(), sh.Groups["b"].Value.ToUpperInvariant());
+            hex = $"#{r}{r}{g}{g}{b}{b}";
+            return true;
+        }
+        if (RgbColorRegex().Match(s) is { Success: true } rgb) {
+            if (rgb.Groups["a"].Success && !string.IsNullOrWhiteSpace(rgb.Groups["a"].Value)) {
+                var aRaw = rgb.Groups["a"].Value.Trim();
+                var alpha = aRaw.EndsWith('%')
+                    ? (double.TryParse(aRaw[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var ap) ? ap / 100.0 : 1.0)
+                    : (double.TryParse(aRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out var av) ? av : 1.0);
+                if (alpha <= 0.001) return false;
+            }
+            if (TryChannel(rgb.Groups["r"].Value, out var r)
+                && TryChannel(rgb.Groups["g"].Value, out var g)
+                && TryChannel(rgb.Groups["b"].Value, out var b)) {
+                hex = $"#{r:X2}{g:X2}{b:X2}";
+                return true;
+            }
+        }
+        return false;
+
+        static bool TryChannel(string raw, out byte value) {
+            value = 0;
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || !double.IsFinite(d)) return false;
+            value = (byte)Math.Clamp((int)Math.Round(d), 0, 255);
+            return true;
+        }
+    }
+
+    public static TierMakerTemplateDetails ParseExtractedPageJson(string json) {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new InvalidDataException("Extracted TierMaker page payload was empty.");
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Extracted TierMaker page payload was not a JSON object.");
+
+        var url = GetString(root, "url");
+        var rawSlug = GetString(root, "slug").Trim();
+        var slug = IsSafeSlug(rawSlug)
+            ? rawSlug
+            : (TryExtractSlugFromInput(url, out var extractedSlug) ? extractedSlug : "");
+        if (string.IsNullOrWhiteSpace(slug))
+            throw new InvalidDataException("Could not determine the TierMaker template slug from the current page.");
+
+        var title = CleanText(GetString(root, "title"));
+        const string makerSuffix = " Tier List Maker";
+        if (title.EndsWith(makerSuffix, StringComparison.OrdinalIgnoreCase))
+            title = title[..^makerSuffix.Length].Trim();
+
+        if (string.IsNullOrWhiteSpace(title)) {
+            title = CleanText(GetString(root, "ogTitle"));
+            if (title.StartsWith("Create a ", StringComparison.OrdinalIgnoreCase))
+                title = title["Create a ".Length..].Trim();
+            if (title.EndsWith(" Tier List", StringComparison.OrdinalIgnoreCase))
+                title = title[..^" Tier List".Length].Trim();
+        }
+        if (string.IsNullOrWhiteSpace(title))
+            title = HumanizeSlug(slug);
+
+        var description = CleanText(GetString(root, "description"));
+        var category = CleanText(GetString(root, "category"));
+        var baseImagePath = GetString(root, "baseImagePath").Trim();
+        if (string.IsNullOrEmpty(baseImagePath)) baseImagePath = $"/images/chart/chart/{slug}";
+        var dateLastEdited = GetString(root, "dateLastEdited").Trim();
+        var variation = GetString(root, "variation").Trim();
+
+        string? coverUrl = null;
+        if (ResolveUrl(GetString(root, "coverImageUrl")) is { } rc && !IsPlaceholderThumbnail(rc))
+            coverUrl = rc;
+
+        var suggestedAspect = GetString(root, "aspectHint").Trim().ToLowerInvariant() switch {
+            "square" => AspectRatioPreset.Square,
+            "landscape" => AspectRatioPreset.Landscape,
+            "portrait" => AspectRatioPreset.Portrait,
+            _ => AspectRatioPreset.Auto
+        };
+
+        var tiers = new List<TierDefinition>();
+        if (root.TryGetProperty("tiers", out var tiersEl) && tiersEl.ValueKind == JsonValueKind.Array) {
+            var idx = 0;
+            foreach (var item in tiersEl.EnumerateArray()) {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var name = CleanText(GetString(item, "name"));
+                var rawColor = GetString(item, "color");
+                var hex = TryParseCssColorToHex(rawColor, out var parsedHex)
+                    ? parsedHex
+                    : TierMakerPalettes.TierMaker[idx % TierMakerPalettes.TierMaker.Length];
+                tiers.Add(new() { Name = name, Color = hex });
+                idx++;
+            }
+        }
+        if (tiers.Count == 0) {
+            string[] defaults = ["S", "A", "B", "C", "D", "F"];
+            for (var i = 0; i < defaults.Length; i++)
+                tiers.Add(new() { Name = defaults[i], Color = TierMakerPalettes.TierMaker[i] });
+        }
+
+        var imageUrls = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var apiJson = GetString(root, "templatesV2Json");
+        if (!string.IsNullOrWhiteSpace(apiJson)) {
+            try {
+                foreach (var u in ParseTemplatesV2Json(apiJson, baseImagePath))
+                    if (seen.Add(u)) imageUrls.Add(u);
+            }
+            catch { }
+        }
+
+        if (root.TryGetProperty("domImages", out var domEl) && domEl.ValueKind == JsonValueKind.Array) {
+            var basePath = baseImagePath.TrimEnd('/');
+            foreach (var el in domEl.EnumerateArray()) {
+                if (el.ValueKind != JsonValueKind.String) continue;
+                var raw = el.GetString()?.Trim();
+                if (string.IsNullOrWhiteSpace(raw) || raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
+                var candidate = (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    || raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    || raw.StartsWith("//", StringComparison.Ordinal)
+                    || raw.StartsWith('/'))
+                    ? raw
+                    : $"{basePath}/{raw.TrimStart('/')}";
+                if (ResolveUrl(candidate) is { } resolved && !IsPlaceholderThumbnail(resolved) && seen.Add(resolved))
+                    imageUrls.Add(resolved);
+            }
+        }
+
+        return new(
+            Slug: slug,
+            Title: title,
+            Description: description,
+            CategoryName: category,
+            TemplateUrl: $"{BaseUrl}/create/{Uri.EscapeDataString(slug)}",
+            CoverImageUrl: coverUrl,
+            BaseImagePath: baseImagePath,
+            DateLastEdited: dateLastEdited,
+            Variation: variation,
+            SuggestedAspectRatio: suggestedAspect,
+            Tiers: tiers,
+            ImageUrls: imageUrls);
+
+        static string GetString(JsonElement obj, string propName) =>
+            obj.TryGetProperty(propName, out var prop) && prop.ValueKind == JsonValueKind.String
+                ? prop.GetString() ?? ""
+                : "";
     }
 
     private static TierMakerCategory? TryParseCategoryCard(string rawHref, string body) {

@@ -283,6 +283,87 @@ public sealed class TierMakerTests : IDisposable {
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TierMakerImporter.ImportTemplateAsync(client, store, details, ct: cts.Token));
     }
 
+    [Theory]
+    [InlineData("#ff7f7f", "#FF7F7F")]
+    [InlineData("#abc", "#AABBCC")]
+    [InlineData("rgb(255, 127, 127)", "#FF7F7F")]
+    [InlineData("rgba(18, 52, 86, 1)", "#123456")]
+    public void TryParseCssColorToHex_ParsesValidColors(string input, string expected) {
+        Assert.True(TierMakerParser.TryParseCssColorToHex(input, out var hex));
+        Assert.Equal(expected, hex);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("transparent")]
+    [InlineData("rgba(0, 0, 0, 0)")]
+    [InlineData("not-a-color")]
+    public void TryParseCssColorToHex_RejectsInvalidOrTransparentColors(string input) {
+        Assert.False(TierMakerParser.TryParseCssColorToHex(input, out _));
+    }
+
+    [Fact]
+    public void ParseExtractedPageJson_ParsesApiAndDomFallbackAndRgbColors() {
+        const string json = """
+            {
+              "url": "https://tiermaker.com/create/zelda-bosses-37534",
+              "slug": "zelda-bosses-37534",
+              "title": "Zelda Bosses Tier List Maker",
+              "ogTitle": "Create a Zelda Bosses Tier List",
+              "description": "Boss ranking",
+              "category": "Video Games",
+              "coverImageUrl": "https://tiermaker.com/images/templates/tiermaker-icon.png",
+              "baseImagePath": "/images/chart/chart/zelda-bosses-37534",
+              "dateLastEdited": "2019-08-17 00:45:46",
+              "variation": "",
+              "aspectHint": "square",
+              "tiers": [
+                { "name": "S", "color": "rgb(255, 127, 127)" },
+                { "name": "A", "color": "rgba(0, 0, 0, 0)" }
+              ],
+              "domImages": [
+                "https://tiermaker.com/images/chart/chart/zelda-bosses-37534/one.png",
+                "https://tiermaker.com/images/chart/chart/zelda-bosses-37534/extra.png",
+                "https://evil.example/tracker.png"
+              ],
+              "templatesV2Json": "[\"zelda-bosses-37534\",\"one.png\",\"two.png\"]"
+            }
+            """;
+
+        var details = TierMakerParser.ParseExtractedPageJson(json);
+        Assert.Equal("zelda-bosses-37534", details.Slug);
+        Assert.Equal("Zelda Bosses", details.Title);
+        Assert.Equal("Boss ranking", details.Description);
+        Assert.Equal("Video Games", details.CategoryName);
+        Assert.Null(details.CoverImageUrl);
+        Assert.Equal(AspectRatioPreset.Square, details.SuggestedAspectRatio);
+        Assert.Equal(("S", "#FF7F7F"), (details.Tiers[0].Name, details.Tiers[0].Color));
+        Assert.Equal(("A", TierMakerPalettes.TierMaker[1]), (details.Tiers[1].Name, details.Tiers[1].Color));
+        Assert.Equal([
+            "https://tiermaker.com/images/chart/chart/zelda-bosses-37534/one.png",
+            "https://tiermaker.com/images/chart/chart/zelda-bosses-37534/two.png",
+            "https://tiermaker.com/images/chart/chart/zelda-bosses-37534/extra.png"
+        ], details.ImageUrls);
+
+        // Also test DOM-only fallback with { src, id } variation API format omitted.
+        const string domOnlyJson = """
+            {
+              "url": "https://tiermaker.com/create/hsr-16187654",
+              "title": "",
+              "ogTitle": "Create a Honkai Star Rail Tier List",
+              "aspectHint": "auto",
+              "tiers": [],
+              "domImages": ["https://tiermaker.com/images//template_images/2022/16187654/a.png"],
+              "templatesV2Json": ""
+            }
+            """;
+        var domDetails = TierMakerParser.ParseExtractedPageJson(domOnlyJson);
+        Assert.Equal("Honkai Star Rail", domDetails.Title);
+        Assert.Equal(AspectRatioPreset.Auto, domDetails.SuggestedAspectRatio);
+        Assert.Equal(6, domDetails.Tiers.Count);
+        Assert.Equal(["https://tiermaker.com/images//template_images/2022/16187654/a.png"], domDetails.ImageUrls);
+    }
+
     private static HttpResponseMessage TextResponse(string content, string mediaType = "text/html") =>
         new(HttpStatusCode.OK) { Content = new StringContent(content, Encoding.UTF8, mediaType) };
 

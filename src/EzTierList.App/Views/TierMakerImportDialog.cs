@@ -13,10 +13,31 @@ public static class TierMakerImportDialog {
         return text.Length > 0 ? text : null;
     }
 
-    public static async Task ShowPreviewAndImportAsync(XamlRoot root, AppServices svc, string slugOrUrl, TierMakerTemplateCard? cardHint = null) {
+    public static Task ShowPreviewAndImportAsync(XamlRoot root, AppServices svc, TierMakerTemplateDetails preloadedDetails) {
+        ArgumentNullException.ThrowIfNull(preloadedDetails);
+        return ShowPreviewAndImportCoreAsync(
+            root, svc,
+            _ => Task.FromResult(preloadedDetails),
+            preloadedDetails.Title,
+            preloadedDetails.CoverImageUrl);
+    }
+
+    public static Task ShowPreviewAndImportAsync(XamlRoot root, AppServices svc, string slugOrUrl, TierMakerTemplateCard? cardHint = null) =>
+        ShowPreviewAndImportCoreAsync(
+            root, svc,
+            ct => svc.TierMaker.GetTemplateDetailsAsync(slugOrUrl, ct),
+            cardHint?.Title ?? "Import from TierMaker",
+            cardHint?.ThumbnailUrl);
+
+    private static async Task ShowPreviewAndImportCoreAsync(
+        XamlRoot root,
+        AppServices svc,
+        Func<CancellationToken, Task<TierMakerTemplateDetails>> fetchDetails,
+        string initialTitle,
+        string? fallbackCoverUrl) {
         var openListId = await Dialogs.RunExclusiveAsync<Guid?>(async () => {
             var dlg = new ContentDialog {
-                Title = cardHint?.Title ?? "Import from TierMaker",
+                Title = initialTitle,
                 PrimaryButtonText = "Import & Start List",
                 SecondaryButtonText = "Save as Template",
                 CloseButtonText = "Cancel",
@@ -78,7 +99,7 @@ public static class TierMakerImportDialog {
                 var coverImg = new Image { Stretch = Stretch.UniformToFill };
                 var coverPh = Ui.Icon("\uE8F1", 22).Align(HorizontalAlignment.Center, VerticalAlignment.Center, opacity: 0.45);
                 var coverBox = Ui.Border(new Grid { Children = { coverPh, coverImg } }, "EzSecondaryCardBorderStyle", radius: 8, w: 68, h: 68);
-                var coverUrl = !TierMakerParser.IsPlaceholderThumbnail(d.CoverImageUrl) ? d.CoverImageUrl : cardHint?.ThumbnailUrl;
+                var coverUrl = !TierMakerParser.IsPlaceholderThumbnail(d.CoverImageUrl) ? d.CoverImageUrl : fallbackCoverUrl;
                 if (!TierMakerParser.IsPlaceholderThumbnail(coverUrl))
                     _ = LoadRemoteImageAsync(svc, coverUrl, 160, d.TemplateUrl, coverImg, coverPh, ct);
 
@@ -211,7 +232,7 @@ public static class TierMakerImportDialog {
                 ShowLoading();
 
                 try {
-                    details = await svc.TierMaker.GetTemplateDetailsAsync(slugOrUrl, ct);
+                    details = await fetchDetails(ct);
                     if (ct.IsCancellationRequested) return;
                     BuildPreview(details, ct);
                 }

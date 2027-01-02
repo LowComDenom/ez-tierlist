@@ -37,19 +37,19 @@ public static class FileOps {
         WriteAtomicAsync(path, (tmp, _) => { File.WriteAllText(tmp, text, new UTF8Encoding(false)); return Task.CompletedTask; }, CancellationToken.None).GetAwaiter().GetResult();
 
     public static Task WriteAtomicJsonAsync<T>(string path, T value, CancellationToken ct) =>
-        WriteAtomicAsync(path, async (tmp, token) => { await using var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true); await JsonSerializer.SerializeAsync(fs, value, JsonDefaults.Options, token); }, ct);
+        WriteAtomicAsync(path, async (tmp, token) => { await using var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true); await JsonSerializer.SerializeAsync(fs, value, JsonDefaults.Options, token).ConfigureAwait(false); }, ct);
 
     private static async Task WriteAtomicAsync(string path, Func<string, CancellationToken, Task> writeTmp, CancellationToken ct) {
         var full = Path.GetFullPath(path);
         if (Path.GetDirectoryName(full) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         var gate = Gates.GetOrAdd(full, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         var tmp = $"{full}.{Guid.NewGuid():N}.tmp";
         try {
-            await writeTmp(tmp, ct);
+            await writeTmp(tmp, ct).ConfigureAwait(false);
             for (var i = 0; ; i++) {
                 try { File.Move(tmp, full, true); break; }
-                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && i < 3) { await Task.Delay(30 * (i + 1), ct); }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && i < 3) { await Task.Delay(30 * (i + 1), ct).ConfigureAwait(false); }
             }
         }
         finally { TryDelete(tmp); gate.Release(); }

@@ -1,17 +1,15 @@
-using Microsoft.UI.Xaml.Navigation;
-
 namespace EzTierList.App.Views;
 
 public sealed class ListsWorkspacePage : Page {
     private bool _suppress;
     public ListsWorkspaceViewModel ViewModel { get; } = new(App.Services);
 
-    public ListsWorkspacePage() {
+    public ListsWorkspacePage(Guid? initialListId = null) {
         Background = ColorHelperEx.ToBrush("#00000000");
-        var switcher = new ComboBox { MinWidth = 240, MaxWidth = 360, PlaceholderText = "Select a tier list...", DisplayMemberPath = "Title" };
+        var switcher = new ComboBox { MinWidth = 240, MaxWidth = 360, PlaceholderText = "Select a tier list..." };
         switcher.SelectionChanged += async (_, _) => {
-            if (_suppress || switcher.SelectedItem is not TierListSummary sum || ViewModel.Editor.Document?.Id == sum.Id) return;
-            await ViewModel.Editor.SaveNowAsync(); await ViewModel.OpenListAsync(sum.Id);
+            if (_suppress || switcher.SelectedItem is not ComboBoxItem { Tag: TierListSummary sum } || ViewModel.Editor.Document?.Id == sum.Id) return;
+            await App.Services.RunSafeAsync(async () => { await ViewModel.Editor.SaveNowAsync(); await ViewModel.OpenListAsync(sum.Id); }, "Could not open list");
         };
         var gridHdr = Ui.Text("", 20, bold: true).Align(v: VerticalAlignment.Center, margin: new(4, 0, 8, 0));
         var allBtn = Ui.Btn("All Lists", async () => {
@@ -63,23 +61,31 @@ public sealed class ListsWorkspacePage : Page {
         root.Padding = new(20, 12, 20, 16); Content = root;
 
         void Sync() {
-            _suppress = true; try { switcher.ItemsSource = ViewModel.Lists.ToList(); switcher.SelectedItem = ViewModel.SelectedSummary; } finally { _suppress = false; }
+            _suppress = true;
+            try {
+                if (switcher.Items.Count != ViewModel.Lists.Count || !ViewModel.Lists.Select((s, i) => (s, i)).All(p => switcher.Items[p.i] is ComboBoxItem { Tag: TierListSummary x } ci && x.Id == p.s.Id && Equals(ci.Content, p.s.Title))) {
+                    switcher.Items.Clear(); foreach (var s in ViewModel.Lists) switcher.Items.Add(new ComboBoxItem { Content = s.Title, Tag = s });
+                }
+                var idx = ViewModel.Lists.FindIndex(x => x.Id == ViewModel.SelectedSummary?.Id); if (switcher.SelectedIndex != idx) switcher.SelectedIndex = idx;
+            }
+            finally { _suppress = false; }
             switcher.Visibility = allBtn.Visibility = editor.Visibility = Ui.Vis(ViewModel.ShowEditorView);
             gridHdr.Visibility = backBtn.Visibility = browser.Visibility = Ui.Vis(ViewModel.ShowGridView);
             backBtn.IsEnabled = ViewModel.CanSwitchToEditor; emptyCard.Visibility = Ui.Vis(ViewModel.IsEmpty);
-            if (!ViewModel.ShowGridView) browser.ExitSelectionMode(); browser.Refresh();
+            if (ViewModel.ShowGridView) browser.Refresh(); else browser.ExitSelectionMode();
         }
         void ApplyFocus(object? s, bool on) { header.Visibility = Ui.Vis(!on); root.Padding = on ? new(8, 4, 8, 8) : new(20, 12, 20, 16); }
 
         ViewModel.StateChanged += Sync;
-        Loaded += (_, _) => { App.Services.FocusModeChanged += ApplyFocus; ApplyFocus(null, App.Services.IsFocusMode); Sync(); };
-        Unloaded += (_, _) => App.Services.FocusModeChanged -= ApplyFocus; Sync();
+        Loaded += async (_, _) => {
+            App.Services.FocusModeChanged += ApplyFocus; ApplyFocus(null, App.Services.IsFocusMode); Sync();
+            await RunSafe(async () => { await ViewModel.LoadLibraryAsync(initialListId); if (initialListId.HasValue) ViewModel.SetGridView(false); initialListId = null; });
+        };
+        Unloaded += (_, _) => { App.Services.FocusModeChanged -= ApplyFocus; _ = ViewModel.Editor.FlushPendingSaveAsync(); ViewModel.Editor.Dispose(); };
+        Sync();
     }
 
-    private async Task RunSafe(Func<Task> action) { _suppress = true; try { await action(); } finally { _suppress = false; } }
-    protected override async void OnNavigatedTo(NavigationEventArgs e) {
-        base.OnNavigatedTo(e); var pid = e.Parameter is Guid id ? id : (Guid?)null;
-        await RunSafe(async () => { await ViewModel.LoadLibraryAsync(pid); if (pid.HasValue) ViewModel.SetGridView(false); });
-    }
+    private async Task RunSafe(Func<Task> action) { _suppress = true; try { await App.Services.RunSafeAsync(action); } finally { _suppress = false; } }
+    public void FlushPendingSaveSync() => ViewModel.Editor.FlushPendingSaveSync();
     public Task OpenListAsync(Guid id) => RunSafe(async () => { await ViewModel.LoadLibraryAsync(id); ViewModel.SetGridView(false); });
 }

@@ -93,7 +93,7 @@ public sealed class TierListEditorControl : UserControl {
             (VirtualKey.Escape, VirtualKeyModifiers.None, false, () => { if (App.Services.IsFocusMode) App.Services.SetFocusMode(false); else if (_vm.IsTierSelectionMode) _vm.IsTierSelectionMode = false; })
         }) {
             var ka = new KeyboardAccelerator { Key = k, Modifiers = m };
-            ka.Invoked += (_, a) => { if (ign && FocusManager.GetFocusedElement(XamlRoot) is TextBox) return; a.Handled = true; act(); };
+            ka.Invoked += (_, a) => { if (ign && XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is TextBox) return; a.Handled = true; act(); };
             KeyboardAccelerators.Add(ka);
         }
 
@@ -178,7 +178,7 @@ public sealed class TierListEditorControl : UserControl {
             foreach (var c in ed.Children.ToList()) { ed.Children.Remove(c); host.Children.Add(c); }
             if (cur.Layout == TierListLayout.Bracket) host.Children.Add(Ui.Btn("Clear bracket to unranked", () => { flyout?.Hide(); _ = _vm.MutateAsync(d => { d.ResetAllItemsToUnranked(); return true; }); }, stretch: true));
         }
-        layoutCombo.SelectionChanged += async (_, _) => { var next = LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)]; if (_vm.Layout != next) { await _vm.SwitchLayoutAsync(next); Rebuild(); } };
+        layoutCombo.SelectionChanged += async (_, _) => { var next = LayoutMetadata.All[Math.Clamp(layoutCombo.SelectedIndex, 0, LayoutMetadata.All.Count - 1)]; if (_vm.Layout != next) await App.Services.RunSafeAsync(async () => { await _vm.SwitchLayoutAsync(next); Rebuild(); }); };
         Rebuild(); var panel = Ui.Stack(8, layoutCombo, host); panel.Width = 280;
         flyout = Ui.ShowFlyout(anchor, new ScrollViewer { MaxHeight = 560, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new(0, 0, 8, 0), Content = panel });
     }

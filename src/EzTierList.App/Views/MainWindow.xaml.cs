@@ -35,15 +35,15 @@ public sealed partial class MainWindow : Window {
         _services.ConfigReloaded += (_, _) => DispatcherQueue.TryEnqueue(() => ApplyWindowConfig(true));
         _services.FocusModeChanged += (_, on) => DispatcherQueue.TryEnqueue(() => { if (on) { _paneWasOpen = NavView.IsPaneOpen; NavView.IsPaneVisible = false; } else { NavView.IsPaneVisible = true; NavView.IsPaneOpen = _paneWasOpen; } });
         _services.NotificationRequested += (_, n) => DispatcherQueue.TryEnqueue(() => { StatusInfoBar.Title = n.Title; StatusInfoBar.Message = n.Message; StatusInfoBar.Severity = n.Severity; StatusInfoBar.IsOpen = true; });
-        Closed += (_, _) => { _settleTimer.Stop(); _saveSizeTimer.Stop(); FlushWindowSizeSave(); };
+        Closed += (_, _) => { _settleTimer.Stop(); _saveSizeTimer.Stop(); FlushWindowSizeSave(); (ContentHost.Content as ListsWorkspacePage)?.FlushPendingSaveSync(); };
     }
 
     private DispatcherQueueTimer OneShot(int ms, Action tick) {
         var t = DispatcherQueue.CreateTimer(); t.Interval = TimeSpan.FromMilliseconds(ms); t.IsRepeating = false; t.Tick += (_, _) => tick(); return t;
     }
 
-    public Task InitializeAsync() { _init = false; NavView.SelectedItem = NavView.MenuItems[0]; ContentFrame.Navigate(typeof(ListsWorkspacePage)); return Task.CompletedTask; }
-    public void OpenListInWorkspace(Guid id) { NavView.SelectedItem = NavView.MenuItems[0]; if (ContentFrame.Content is ListsWorkspacePage p) _ = p.OpenListAsync(id); else ContentFrame.Navigate(typeof(ListsWorkspacePage), id); }
+    public Task InitializeAsync() { NavView.SelectedItem = NavView.MenuItems[0]; ContentHost.Content = new ListsWorkspacePage(); _init = false; return Task.CompletedTask; }
+    public void OpenListInWorkspace(Guid id) { _init = true; NavView.SelectedItem = NavView.MenuItems[0]; _init = false; if (ContentHost.Content is ListsWorkspacePage p) _ = p.OpenListAsync(id); else ContentHost.Content = new ListsWorkspacePage(id); }
     public async Task OpenTemplateAsNewListAsync(TierTemplate t, string title, string? desc = null, string? cat = null) {
         var doc = t.CreateTierList(title); if (!string.IsNullOrWhiteSpace(desc)) doc.Description = desc.Trim(); if (!string.IsNullOrWhiteSpace(cat)) doc.Category = cat.Trim();
         await _services.TierListRepository.SaveAsync(doc); OpenListInWorkspace(doc.Id);
@@ -77,8 +77,8 @@ public sealed partial class MainWindow : Window {
 
     private void OnNav(NavigationView s, NavigationViewSelectionChangedEventArgs a) {
         if (_init) return; if (_services.IsFocusMode) _services.SetFocusMode(false);
-        ContentFrame.Navigate(a.IsSettingsSelected ? typeof(SettingsPage)
-            : ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string) switch { "templates" => typeof(TemplatesPage), "faq" => typeof(FaqPage), _ => typeof(ListsWorkspacePage) });
+        ContentHost.Content = a.IsSettingsSelected ? new SettingsPage()
+            : ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string) switch { "templates" => new TemplatesPage(), "faq" => new FaqPage(), _ => new ListsWorkspacePage() };
     }
 
     private void OnPane(NavigationView s, object a) {

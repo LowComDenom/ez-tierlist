@@ -63,7 +63,7 @@ public sealed class Debouncer(int delayMs) {
 }
 
 public static class Ui {
-    public static Style? Styled(string key) => Application.Current.Resources[key] as Style;
+    public static Style? Styled(string key) => Application.Current.Resources.TryGetValue(key, out var v) ? v as Style : null;
     public static Visibility Vis(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
 
     public static T Align<T>(this T el, HorizontalAlignment? h = null, VerticalAlignment? v = null, Thickness? margin = null, double? opacity = null) where T : FrameworkElement {
@@ -120,6 +120,7 @@ public static class Ui {
     public static Flyout ShowFlyout(FrameworkElement anchor, UIElement content) { var f = new Flyout { Content = content }; App.Services.ApplyTheme(f); f.ShowAt(anchor); return f; }
     public static ToggleSwitch Toggle(string? hdr, bool isOn, Action<bool> onChanged) { var sw = new ToggleSwitch { Header = hdr, OffContent = "Off", OnContent = "On", IsOn = isOn }; sw.Toggled += (_, _) => onChanged(sw.IsOn); return sw; }
     public static MenuFlyoutItem MenuItem(string text, string? glyph, Action onClick, bool enabled = true) { var mi = new MenuFlyoutItem { Text = text, IsEnabled = enabled }; if (glyph is not null) mi.Icon = new FontIcon { Glyph = glyph }; mi.Click += (_, _) => onClick(); return mi; }
+    public static MenuFlyoutItem MenuItem(string text, string? glyph, Func<Task> onClick, bool enabled = true) => MenuItem(text, glyph, () => { _ = App.Services.RunSafeAsync(onClick); }, enabled);
 
     public static Button Btn(object content, Action? onClick = null, string? tip = null, bool accent = false, bool stretch = false, Thickness? pad = null) {
         var b = new Button { Content = content };
@@ -127,6 +128,8 @@ public static class Ui {
         if (pad is { } p) b.Padding = p; if (tip is not null) ToolTipService.SetToolTip(b, tip); if (onClick is not null) b.Click += (_, _) => onClick();
         return b;
     }
+    public static Button Btn(object content, Func<Task> onClick, string? tip = null, bool accent = false, bool stretch = false, Thickness? pad = null) =>
+        Btn(content, () => { _ = App.Services.RunSafeAsync(onClick); }, tip, accent, stretch, pad);
 
     public static ComboBox Combo<T>(string? hdr, IReadOnlyList<T> items, T sel, Func<T, string> lbl, Action<T> onChanged, Action<ComboBoxItem, T>? styleItem = null) {
         var (cb, idx) = (new ComboBox { Header = hdr, HorizontalAlignment = HorizontalAlignment.Stretch }, 0);
@@ -195,7 +198,7 @@ public static class UiHelpers {
         target.DragOver += (_, e) => HandleDragOver(e, caption, onBrowser is not null);
         target.Drop += async (_, e) => {
             e.Handled = true; var pt = e.GetPosition(rel ?? target);
-            if (TryGetDroppedItemId(e.DataView, out var id)) { TryGetDroppedBracketSlot(e.DataView, out var slot); await onItem(id, slot, pt); return; }
+            if (TryGetDroppedItemId(e.DataView, out var id)) { TryGetDroppedBracketSlot(e.DataView, out var slot); await App.Services.RunSafeAsync(() => onItem(id, slot, pt), "Drop failed"); return; }
             List<string> paths = []; BrowserDropPayload? payload = null; var def = e.GetDeferral();
             try {
                 if (e.DataView.Contains(StandardDataFormats.StorageItems))
@@ -203,7 +206,8 @@ public static class UiHelpers {
                 if (paths.Count == 0 && onBrowser is not null && CanAcceptBrowserImage(e.DataView)) payload = await ExtractBrowserDropAsync(e.DataView);
             }
             finally { def.Complete(); }
-            if (paths.Count > 0) await onFiles(paths, pt); else if (payload is not null && onBrowser is not null) await onBrowser(payload, pt);
+            if (paths.Count > 0) await App.Services.RunSafeAsync(() => onFiles(paths, pt), "Drop failed");
+            else if (payload is not null && onBrowser is not null) await App.Services.RunSafeAsync(() => onBrowser(payload, pt), "Drop failed");
         };
     }
 
@@ -218,7 +222,7 @@ public static class UiHelpers {
         target.Drop += async (_, e) => {
             target.Opacity = 1.0; if (!TryGetDroppedItemId(e.DataView, out var src)) return;
             e.Handled = true; if (src == targetId) return;
-            TryGetDroppedBracketSlot(e.DataView, out var sl); await vm.MutateAsync(d => d.SwapItems(src, targetId, sl));
+            TryGetDroppedBracketSlot(e.DataView, out var sl); await App.Services.RunSafeAsync(() => vm.MutateAsync(d => d.SwapItems(src, targetId, sl)), "Swap failed");
         };
     }
 
@@ -387,9 +391,9 @@ public static class UiHelpers {
         Action<Action<LayoutOptions>>? apply = null, double defSize = 124, Action? onPickTitleColor = null, bool includeSizing = true) {
         var panel = new StackPanel { Spacing = 8 };
         void Set(Action<LayoutOptions> m) { if (liveApply) apply?.Invoke(m); else m(opts); }
-        TextBox LiveBox(StackPanel p, string hdr, string val, Action<string> onVal, int ms = 220, string ph = "") {
+        TextBox LiveBox(StackPanel p, string hdr, string val, Action<string> onVal, int ms = 220, string ph = "", Func<bool>? suppressed = null) {
             var db = new Debouncer(ms);
-            var tb = Ui.Box(hdr, val, ph, onChanged: t => { if (!liveApply) onVal(t); else db.Run(() => onVal(t)); });
+            var tb = Ui.Box(hdr, val, ph, onChanged: t => { if (suppressed?.Invoke() == true) return; if (!liveApply) onVal(t); else db.Run(() => onVal(t)); });
             p.Children.Add(tb); return tb;
         }
         StackPanel ToggleGroup(string label, bool isOn, Action<bool> onToggle) {
@@ -453,7 +457,7 @@ public static class UiHelpers {
                 }));
                 var rhP = ToggleGroup("Show round headers", opts.ShowBracketRoundHeaders, v => Set(o => o.ShowBracketRoundHeaders = v));
                 var rhText = string.Join(", ", opts.BracketRoundHeaders.Count > 0 ? opts.BracketRoundHeaders : LayoutOptions.GetDefaultBracketRoundHeaders(opts.BracketSize));
-                rhBox = LiveBox(rhP, "Round headers (comma-separated)", rhText, v => { if (!supH) Set(o => o.BracketRoundHeaders = Split(v, false)); }, 220, "e.g. Quarterfinals, Semifinals, Finals, Champion");
+                rhBox = LiveBox(rhP, "Round headers (comma-separated)", rhText, v => Set(o => o.BracketRoundHeaders = Split(v, false)), 220, "e.g. Quarterfinals, Semifinals, Finals, Champion", () => supH);
                 break;
             case TierListLayout.Spectrum:
                 var spP = ToggleGroup("Show labels", opts.ShowSpectrumLabels, v => Set(o => o.ShowSpectrumLabels = v));

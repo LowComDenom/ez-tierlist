@@ -77,17 +77,14 @@ public sealed class AssetVisualService(AssetStore store) {
     private readonly Dictionary<string, ImageSource> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, double> _ratios = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task<ImageSource?>> _inflight = new(StringComparer.OrdinalIgnoreCase);
-    private AssetStore _store = store;
-
-    public void UpdateAssetStore(AssetStore store) { _store = store; _cache.Clear(); _ratios.Clear(); _inflight.Clear(); }
+    private AssetStore _store = store; private int _generation;
+    public void UpdateAssetStore(AssetStore store) { _generation++; _store = store; _cache.Clear(); _ratios.Clear(); _inflight.Clear(); }
     public void Evict(IEnumerable<string> ids) { foreach (var id in ids) { _cache.Remove(id); _ratios.Remove(id); _inflight.Remove(id); } }
     public double? GetNaturalAspectRatio(string? id) => !string.IsNullOrWhiteSpace(id) && _ratios.TryGetValue(id, out var r) ? r : null;
-    public Task<ImageSource?> GetThumbnailAsync(string? id) =>
-        string.IsNullOrWhiteSpace(id) ? Task.FromResult<ImageSource?>(null)
-        : _cache.TryGetValue(id, out var c) ? Task.FromResult<ImageSource?>(c)
-        : _inflight.TryGetValue(id, out var p) ? p : (_inflight[id] = LoadAsync(id));
+    public Task<ImageSource?> GetThumbnailAsync(string? id) => string.IsNullOrWhiteSpace(id) ? Task.FromResult<ImageSource?>(null) : _cache.TryGetValue(id, out var c) ? Task.FromResult<ImageSource?>(c) : _inflight.TryGetValue(id, out var p) ? p : (_inflight[id] = LoadAsync(id));
 
     private async Task<ImageSource?> LoadAsync(string id) {
+        var gen = _generation;
         try {
             if (!_store.TryGetFile(id, out var rec, out var path)) return null;
             var bmp = new BitmapImage();
@@ -100,11 +97,12 @@ public sealed class AssetVisualService(AssetStore store) {
                 using var th = await (await StorageFile.GetFileFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.SingleItem, 192, ThumbnailOptions.ResizeThumbnail);
                 if (th is null) return null; await bmp.SetSourceAsync(th);
             }
+            if (gen != _generation) return null;
             if (bmp.PixelWidth > 0 && bmp.PixelHeight > 0) _ratios[id] = (double)bmp.PixelWidth / bmp.PixelHeight;
             return _cache[id] = bmp;
         }
         catch { return null; }
-        finally { _inflight.Remove(id); }
+        finally { if (gen == _generation) _inflight.Remove(id); }
     }
 }
 
@@ -128,6 +126,7 @@ public sealed class AppServices {
     public void SaveConfig() { if (IsConfigFallback) return; try { ConfigService.Save(Config); } catch (Exception ex) { Notify("Could not save config.toml", ex.Message, InfoBarSeverity.Warning); } ConfigChanged?.Invoke(this, EventArgs.Empty); }
     public async Task SaveConfigAndReloadStorageIfChangedAsync() { IsConfigFallback = false; LastConfigWarning = null; ConfigService.Save(Config); await EnsureStorageAsync(); ConfigChanged?.Invoke(this, EventArgs.Empty); }
     public void Notify(string title, string msg, InfoBarSeverity sev = InfoBarSeverity.Informational) => NotificationRequested?.Invoke(this, (title, msg, sev));
+    public async Task RunSafeAsync(Func<Task> action, string title = "Action failed") { try { await action(); } catch (Exception ex) { Notify(title, ex.Message, InfoBarSeverity.Error); } }
     public ElementTheme GetRequestedTheme() => Config.Appearance.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
     public void ApplyTheme(ContentDialog dlg) => dlg.RequestedTheme = GetRequestedTheme();
 

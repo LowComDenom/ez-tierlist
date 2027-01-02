@@ -23,7 +23,7 @@
             <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                 <InfoBar x:Name="StatusInfoBar" Margin="16,8,16,0" IsOpen="False" IsClosable="True" />
-                <Frame x:Name="ContentFrame" Grid.Row="1" />
+                <ContentPresenter x:Name="ContentHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </Grid>
         </NavigationView>
     </Grid>

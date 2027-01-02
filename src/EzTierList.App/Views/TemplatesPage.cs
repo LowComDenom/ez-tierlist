@@ -59,6 +59,6 @@ public sealed class TemplatesPage : Page {
 
         var header = new Grid { Children = { Ui.Stack(2, Ui.Text("Templates", 24, bold: true), Ui.Text("Reusable tier layouts and starter item kits.", 13, opacity: 0.68)), actions } };
         var root = Ui.Grid(rows: "Auto,*", rowGap: 14, items: [(header, 0, 0), (new Grid { Children = { emptyText, browser } }, 1, 0)]);
-        root.Padding = new(24, 18, 24, 24); Content = root; Loaded += async (_, _) => await ReloadAsync();
+        root.Padding = new(24, 18, 24, 24); Content = root; Loaded += async (_, _) => await svc.RunSafeAsync(ReloadAsync, "Could not load templates");
     }
 }

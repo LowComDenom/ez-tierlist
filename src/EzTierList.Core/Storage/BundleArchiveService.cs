@@ -77,7 +77,7 @@ public sealed class BundleArchiveService(AssetStore assetStore) {
     private async Task ExportCoreAsync(BundleManifest manifest, HashSet<string> ids, string destZip, CancellationToken ct) {
         if (string.IsNullOrWhiteSpace(destZip)) throw new ArgumentException("Destination archive path cannot be empty.", nameof(destZip));
         if (Path.GetDirectoryName(Path.GetFullPath(destZip)) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-        var tmp = destZip + ".tmp";
+        var tmp = $"{destZip}.{Guid.NewGuid():N}.tmp";
         try {
             await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Create)) {

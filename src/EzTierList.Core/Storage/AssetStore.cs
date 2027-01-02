@@ -4,9 +4,8 @@ public sealed class AssetStore {
     private readonly string _indexPath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<string, AssetRecord> _index = new(StringComparer.OrdinalIgnoreCase);
-    private volatile bool _loaded;
+    private volatile bool _loaded, _indexDirty;
     private int _batchDepth;
-    private bool _indexDirty;
     public string AssetsDirectory { get; }
 
     public AssetStore(string dataDir) {
@@ -15,7 +14,7 @@ public sealed class AssetStore {
     }
 
     public async Task InitializeAsync(CancellationToken ct = default) { if (_loaded) return; await _gate.WaitAsync(ct); try { EnsureLoadedLocked(); } finally { _gate.Release(); } }
-    public async Task RunBatchAsync(Func<Task> action, CancellationToken ct = default) { Interlocked.Increment(ref _batchDepth); try { await action(); } finally { if (Interlocked.Decrement(ref _batchDepth) == 0 && _indexDirty) await FlushIndexAsync(ct); } }
+    public async Task RunBatchAsync(Func<Task> action, CancellationToken ct = default) { Interlocked.Increment(ref _batchDepth); try { await action(); } finally { if (Interlocked.Decrement(ref _batchDepth) == 0 && _indexDirty) await FlushIndexAsync(CancellationToken.None); } }
     public async Task FlushIndexAsync(CancellationToken ct = default) { await _gate.WaitAsync(ct); try { EnsureLoadedLocked(); if (_indexDirty) await SaveIndexLockedAsync(ct); } finally { _gate.Release(); } }
 
     public async Task<AssetRecord> ImportFileAsync(string srcPath, CancellationToken ct = default) {

@@ -1,17 +1,17 @@
 namespace EzTierList.App.Views;
 
 public static class Dialogs {
-    public static async Task<bool> ShowDialogAsync(XamlRoot root, string title, object content, string primaryText, bool defaultPrimary = true) {
-        var dlg = new ContentDialog {
-            Title = title, Content = content, PrimaryButtonText = primaryText, CloseButtonText = "Cancel",
-            DefaultButton = defaultPrimary ? ContentDialogButton.Primary : ContentDialogButton.Close, XamlRoot = root
-        };
-        App.Services.ApplyTheme(dlg);
-        return await dlg.ShowAsync() == ContentDialogResult.Primary;
-    }
+    private static bool _dialogOpen;
 
-    public static Task<bool> ShowConfirmAsync(XamlRoot root, string title, string message, string primaryText, bool defaultPrimary = true) =>
-        ShowDialogAsync(root, title, message, primaryText, defaultPrimary);
+    public static async Task<bool> ShowDialogAsync(XamlRoot root, string title, object content, string primaryText, bool defaultPrimary = true) {
+        if (_dialogOpen) return false; _dialogOpen = true;
+        try {
+            var dlg = new ContentDialog { Title = title, Content = content, PrimaryButtonText = primaryText, CloseButtonText = "Cancel", DefaultButton = defaultPrimary ? ContentDialogButton.Primary : ContentDialogButton.Close, XamlRoot = root };
+            App.Services.ApplyTheme(dlg); return await dlg.ShowAsync() == ContentDialogResult.Primary;
+        }
+        finally { _dialogOpen = false; }
+    }
+    public static Task<bool> ShowConfirmAsync(XamlRoot root, string title, string message, string primaryText, bool defaultPrimary = true) => ShowDialogAsync(root, title, message, primaryText, defaultPrimary);
 
     public static async Task<(string Title, string? Description, string? Category, TierTemplate? Template, TierListLayout BlankLayout)?> ShowNewListAsync(
         XamlRoot root, IReadOnlyList<TierTemplate> templates, TierTemplate? preselected = null) {
@@ -25,7 +25,7 @@ public static class Dialogs {
             var m = t.StarterItems.Count > 0 ? $"{LayoutMetadata.GetDisplayName(t.Layout)} · {t.StarterItems.Count} starter item(s)." : $"{LayoutMetadata.GetDisplayName(t.Layout)} layout.";
             opts.Add(new(t, $"{t.Name} ({LayoutMetadata.GetShortBadge(t.Layout)})", string.IsNullOrWhiteSpace(t.Description) ? m : $"{t.Description} ({m})"));
         }
-        var tplCombo = new ComboBox { Header = "Start from", HorizontalAlignment = HorizontalAlignment.Stretch, DisplayMemberPath = "Name", ItemsSource = opts };
+        var tplCombo = new ComboBox { Header = "Start from", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = opts };
         void Sync() { var o = tplCombo.SelectedItem as PickerOpt; hint.Text = o?.Hint ?? ""; layoutCombo.Visibility = Ui.Vis(o?.Template is null); }
         tplCombo.SelectionChanged += (_, _) => Sync();
         tplCombo.SelectedIndex = preselected is null ? 0 : Math.Max(0, opts.FindIndex(o => o.Template?.Id == preselected.Id));
@@ -42,9 +42,8 @@ public static class Dialogs {
 
     public static async Task<(string Name, string Description, string Category, bool IncludeItems)?> ShowSaveAsTemplateAsync(
         XamlRoot root, string defName, string defDesc, string defCat, int itemCount) {
-        var nameBox = Ui.Box("Template Name", defName); nameBox.SelectAll();
-        var descBox = Ui.Box("Description (optional)", defDesc, height: 64);
-        var catBox = Ui.Box("Category (optional)", defCat, "e.g. Anime, Video Games, Documents");
+        var (nameBox, descBox, catBox) = (Ui.Box("Template Name", defName), Ui.Box("Description (optional)", defDesc, height: 64), Ui.Box("Category (optional)", defCat, "e.g. Anime, Video Games, Documents"));
+        nameBox.SelectAll();
         var chk = new CheckBox { Content = "Include current items as unranked starter pool", IsEnabled = itemCount > 0 };
         var note = itemCount > 0 ? $"Copies all {itemCount} item(s) and assets into the starter pool." : "Saves tier structure and layout only.";
         var panel = Ui.Stack(12, nameBox, descBox, catBox, chk, Ui.Text(note, 12, opacity: 0.7, wrap: true)); panel.MinWidth = 360;
@@ -52,8 +51,7 @@ public static class Dialogs {
     }
 
     public static async Task<(string Label, string? Notes)?> ShowAddTextItemAsync(XamlRoot root) {
-        var lbl = Ui.Box("Label (optional)", ph: "Shown as the item's label");
-        var notes = Ui.Box("Notes (optional)", ph: "Drawn in place of a thumbnail", height: 72);
+        var (lbl, notes) = (Ui.Box("Label (optional)", ph: "Shown as the item's label"), Ui.Box("Notes (optional)", ph: "Drawn in place of a thumbnail", height: 72));
         var panel = Ui.Stack(10, lbl, notes); panel.MinWidth = 320;
         return await ShowDialogAsync(root, "Add Text Item", panel, "Add") ? (lbl.Text.Trim(), notes.Text) : null;
     }
@@ -95,12 +93,8 @@ public static class Dialogs {
             (Ui.Btn("Clear", async () => { copy.IconAssetId = null; await RefreshIcon(); }), 0, 3)
         ]);
 
-        var nameBox = Ui.Box("Template Name", copy.Name);
-        var descBox = Ui.Box("Description (optional)", copy.Description);
-        var catBox = Ui.Box("Category (optional)", copy.Category, "e.g. Anime, Video Games, Documents");
-        var layoutCombo = UiHelpers.BuildLayoutCombo("Layout", (int)copy.Layout);
-        var (optsHost, tiersPanel, tiersSection, itemsPanel) = (new StackPanel { Spacing = 8 }, new StackPanel { Spacing = 6 }, new StackPanel { Spacing = 8 }, new StackPanel { Spacing = 6 });
-        var emptyHint = Ui.Text("No starter items.", 12, opacity: 0.65);
+        var (nameBox, descBox, catBox, layoutCombo) = (Ui.Box("Template Name", copy.Name), Ui.Box("Description (optional)", copy.Description), Ui.Box("Category (optional)", copy.Category, "e.g. Anime, Video Games, Documents"), UiHelpers.BuildLayoutCombo("Layout", (int)copy.Layout));
+        var (optsHost, tiersPanel, tiersSection, itemsPanel, emptyHint) = (new StackPanel { Spacing = 8 }, new StackPanel { Spacing = 6 }, new StackPanel { Spacing = 8 }, new StackPanel { Spacing = 6 }, Ui.Text("No starter items.", 12, opacity: 0.65));
 
         void RebuildTiers() {
             tiersPanel.Children.Clear();
@@ -180,5 +174,5 @@ public static class Dialogs {
         return await ShowDialogAsync(root, title, Ui.Stack(12, sw, picker), "Apply") ? ColorHelperEx.ToHex(picker.Color) : null;
     }
 
-    private sealed record PickerOpt(TierTemplate? Template, string Name, string Hint);
+    private sealed record PickerOpt(TierTemplate? Template, string Name, string Hint) { public override string ToString() => Name; }
 }

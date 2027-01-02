@@ -799,4 +799,45 @@ public sealed class CoreTests : IDisposable
         Assert.Single(s2);
         Assert.Equal("Externally Updated Title", s2[0].Title);
     }
+
+    [Fact]
+    public async Task UnplaceItem_NoOpWhenAlreadyUnranked_AndBatchFlushesOnCancel()
+    {
+        var doc = new TierListDocument { Tiers = TierListDocument.CreateDefaultTiersForLayout(TierListLayout.Classic) };
+        var a = new TierItem { Label = "A" };
+        var b = new TierItem { Label = "B" };
+        doc.AddItem(a);
+        doc.AddItem(b);
+        Assert.Equal([a.Id, b.Id], doc.UnrankedItemIds);
+
+        // Already unranked item is a no-op and keeps its position in the tray
+        Assert.False(doc.UnplaceItem(a.Id));
+        Assert.Equal([a.Id, b.Id], doc.UnrankedItemIds);
+
+        // Placed item still unplaces cleanly
+        Assert.True(doc.MoveItem(a.Id, doc.Tiers[0].Id));
+        Assert.True(doc.UnplaceItem(a.Id));
+        Assert.Contains(a.Id, doc.UnrankedItemIds);
+
+        // RunBatchAsync flushes index.json even when cancelled mid-batch
+        var dataDir = Sub("batch-cancel");
+        var store = new AssetStore(dataDir);
+        await store.InitializeAsync();
+        using var cts = new CancellationTokenSource();
+        AssetRecord? imported = null;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await store.RunBatchAsync(async () =>
+            {
+                await using var ms = new MemoryStream("hello"u8.ToArray());
+                imported = await store.ImportStreamAsync(ms, "note.txt", cts.Token);
+                cts.Cancel();
+                cts.Token.ThrowIfCancellationRequested();
+            }, cts.Token);
+        });
+        Assert.NotNull(imported);
+        var freshStore = new AssetStore(dataDir);
+        await freshStore.InitializeAsync();
+        Assert.NotNull(freshStore.TryGetRecord(imported!.Id));
+    }
 }

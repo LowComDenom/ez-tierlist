@@ -47,9 +47,9 @@ public sealed class TierItemViewModel(TierItem model, AssetRecord? rec) {
     }
 }
 
-public sealed class TierListEditorViewModel {
+public sealed class TierListEditorViewModel : IDisposable {
     private readonly AppServices _services; private readonly UndoRedoStack<TierListDocument> _history = new(50); private readonly HashSet<Guid> _selectedTierIds = [];
-    private DispatcherQueueTimer? _saveTimer; private CancellationTokenSource? _saveCts; private bool _isTierSelectionMode; private double _zoomLevel = 1.0;
+    private DispatcherQueueTimer? _saveTimer; private CancellationTokenSource? _saveCts; private bool _isTierSelectionMode, _savePending; private double _zoomLevel = 1.0;
 
     public TierListDocument? Document { get; private set; } public Dictionary<Guid, TierItemViewModel> ItemViewModels { get; } = [];
     public IReadOnlyList<TierRow> Tiers => Document?.Tiers ?? []; public ImageSource? IconImage { get; private set; }
@@ -68,7 +68,9 @@ public sealed class TierListEditorViewModel {
     public event Action<TierListSummary>? DocumentSaved;
     public event Action? StateChanged, LayoutSurfaceInvalidated, ViewResetRequested, ZoomChanged;
 
-    public TierListEditorViewModel(AppServices services) { _services = services; ApplyAppearance(); _services.ConfigChanged += (_, _) => ApplyAppearance(); }
+    public TierListEditorViewModel(AppServices services) { _services = services; ApplyAppearance(); _services.ConfigChanged += OnConfigChanged; }
+    private void OnConfigChanged(object? s, EventArgs e) => ApplyAppearance();
+    public void Dispose() { _services.ConfigChanged -= OnConfigChanged; CancelPendingSave(); }
     public void SetTitle(string v) { if (Document is null || Document.Title == v) return; Document.Title = v; if (Document.LayoutOptions.ShowTitle) LayoutSurfaceInvalidated?.Invoke(); ScheduleSave(); }
     public void SetDescription(string v) { if (Document is not null && Document.Description != v) { Document.Description = v; ScheduleSave(); } }
     public void SetCategory(string v) { var t = v.Trim(); if (Document is not null && Document.Category != t) { Document.Category = t; ScheduleSave(); } }
@@ -192,18 +194,21 @@ public sealed class TierListEditorViewModel {
         if (!ok && e is not null) _services.Notify(reveal ? "Cannot reveal file" : "Cannot open file", e, InfoBarSeverity.Warning);
     }
 
-    public void CancelPendingSave() { _saveTimer?.Stop(); _saveCts?.Cancel(); }
+    public void CancelPendingSave() { _savePending = false; _saveTimer?.Stop(); _saveCts?.Cancel(); }
     public Task SaveNowAsync() { CancelPendingSave(); return Document is null ? Task.CompletedTask : SaveSnapshotAsync(Document.DeepClone(), CancellationToken.None); }
+    public Task FlushPendingSaveAsync() => _savePending ? SaveNowAsync() : Task.CompletedTask;
+    public void FlushPendingSaveSync() { if (!_savePending || Document is not { } d) return; CancelPendingSave(); var snap = d.DeepClone(); try { Task.Run(() => _services.TierListRepository.SaveAsync(snap)).GetAwaiter().GetResult(); } catch { } }
     private async Task LoadIconAsync() => IconImage = Document is not null && !string.IsNullOrWhiteSpace(Document.IconAssetId) ? await _services.AssetVisuals.GetThumbnailAsync(Document.IconAssetId) : null;
 
     private void ScheduleSave() {
+        _savePending = true;
         if (DispatcherQueue.GetForCurrentThread() is not { } dq) { _ = FlushScheduledSaveAsync(); return; }
         if (_saveTimer is null) { _saveTimer = dq.CreateTimer(); _saveTimer.Interval = TimeSpan.FromMilliseconds(250); _saveTimer.IsRepeating = false; _saveTimer.Tick += (_, _) => _ = FlushScheduledSaveAsync(); }
         _saveTimer.Stop(); _saveTimer.Start();
     }
 
     private async Task FlushScheduledSaveAsync() {
-        if (Document is null) return; _saveCts?.Cancel(); var cts = _saveCts = new CancellationTokenSource();
+        _savePending = false; if (Document is null) return; _saveCts?.Cancel(); var cts = _saveCts = new CancellationTokenSource();
         try { await SaveSnapshotAsync(Document.DeepClone(), cts.Token); } catch (OperationCanceledException) { } catch (Exception ex) { _services.Notify("Save failed", ex.Message, InfoBarSeverity.Error); }
     }
 

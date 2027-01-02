@@ -45,7 +45,7 @@ public sealed class TierListDocument {
 
     public void AddItem(TierItem item, Guid? targetTierId = null, int? insertIndex = null) { ArgumentNullException.ThrowIfNull(item); Items[item.Id] = item; MoveItem(item.Id, targetTierId, insertIndex); }
     public bool RemoveItem(Guid itemId) { DetachItem(itemId); var ok = Items.Remove(itemId); if (ok) Touch(); return ok; }
-    public bool UnplaceItem(Guid itemId) => MoveItem(itemId, null);
+    public bool UnplaceItem(Guid itemId) => Items.ContainsKey(itemId) && (!UnrankedItemIds.Contains(itemId) || ItemPositions.ContainsKey(itemId) || BracketSlots.Values.Contains(itemId) || Tiers.Any(t => t.ItemIds.Contains(itemId))) && MoveItem(itemId, null);
 
     public bool MoveItem(Guid itemId, Guid? targetTierId, int? insertIndex = null) {
         if (!Items.ContainsKey(itemId)) return false;

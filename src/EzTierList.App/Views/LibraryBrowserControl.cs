@@ -22,7 +22,7 @@ public sealed class LibraryBrowserControl : UserControl {
     }
 
     private void Init<T>(Func<IReadOnlyList<T>> getSource, LibraryBrowserConfig<T> cfg) {
-        Task Run(Func<Task> fn) => cfg.WrapAction is not null ? cfg.WrapAction(fn) : fn();
+        Task Run(Func<Task> fn) => App.Services.RunSafeAsync(() => cfg.WrapAction is not null ? cfg.WrapAction(fn) : fn());
         HashSet<Guid> selectedIds = []; List<T> visible = []; Dictionary<Guid, Action<bool>> cardUpdaters = [];
         bool isSelecting = false, updatingCats = false; string searchQuery = "", selectedCat = AllCategories; var sortIndex = 0;
 
@@ -100,16 +100,14 @@ public sealed class LibraryBrowserControl : UserControl {
         };
         clearSelBtn.Click += (_, _) => { selectedIds.Clear(); foreach (var u in cardUpdaters.Values) u(false); SyncSelectionUi(); };
         dupSelBtn.Click += async (_, _) => { var sel = OrderedSelected(); if (sel.Count == 0) return; isSelecting = false; selectedIds.Clear(); await Run(() => cfg.OnBatchDuplicate(sel)); };
-        expSelBtn.Click += async (_, _) => {
-            var sel = OrderedSelected();
-            if (sel.Count == 0 || await App.Services.FilePicker.PickZipToSaveAsync(cfg.BatchExportName(sel)) is not { } f) return;
-            isSelecting = false; selectedIds.Clear(); await Run(() => cfg.OnBatchExport(sel, f.Path)); RenderCards(); SyncSelectionUi();
-        };
-        delSelBtn.Click += async (_, _) => {
-            var sel = OrderedSelected();
-            if (sel.Count == 0 || !await UiHelpers.ConfirmDeleteAsync(XamlRoot, cfg.BatchDeleteTitle, cfg.BatchDeleteDetail(sel.Count))) return;
-            isSelecting = false; selectedIds.Clear(); await Run(() => cfg.OnBatchDelete(sel));
-        };
+        expSelBtn.Click += async (_, _) => await Run(async () => {
+            var sel = OrderedSelected(); if (sel.Count == 0 || await App.Services.FilePicker.PickZipToSaveAsync(cfg.BatchExportName(sel)) is not { } f) return;
+            isSelecting = false; selectedIds.Clear(); await cfg.OnBatchExport(sel, f.Path); RenderCards(); SyncSelectionUi();
+        });
+        delSelBtn.Click += async (_, _) => await Run(async () => {
+            var sel = OrderedSelected(); if (sel.Count == 0 || !await UiHelpers.ConfirmDeleteAsync(XamlRoot, cfg.BatchDeleteTitle, cfg.BatchDeleteDetail(sel.Count))) return;
+            isSelecting = false; selectedIds.Clear(); await cfg.OnBatchDelete(sel);
+        });
 
         _setSelecting = SetSelecting; _refresh = RefreshAll;
         var filterRow = new Grid { Children = { Ui.HStack(8, searchBox, catCombo, clearBtn, sortCombo), Ui.HStack(8, selectBtn, doneBtn).Align(HorizontalAlignment.Right) } };

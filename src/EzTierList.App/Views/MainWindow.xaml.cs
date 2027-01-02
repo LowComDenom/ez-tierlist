@@ -13,6 +13,7 @@ public sealed partial class MainWindow : Window {
     private readonly DispatcherQueueTimer _settleTimer, _saveSizeTimer;
     private bool _init = true, _loadedOnce, _windowReady, _applyingWindowConfig, _userResized, _paneWasOpen = true;
     private SizeInt32? _settledSize, _lastRestoredSize;
+    private TierMakerBrowserPage? _tierMakerPage;
 
     public MainWindow(AppServices services) {
         _services = services; InitializeComponent();
@@ -35,7 +36,7 @@ public sealed partial class MainWindow : Window {
         _services.ConfigReloaded += (_, _) => DispatcherQueue.TryEnqueue(() => ApplyWindowConfig(true));
         _services.FocusModeChanged += (_, on) => DispatcherQueue.TryEnqueue(() => { if (on) { _paneWasOpen = NavView.IsPaneOpen; NavView.IsPaneVisible = false; } else { NavView.IsPaneVisible = true; NavView.IsPaneOpen = _paneWasOpen; } });
         _services.NotificationRequested += (_, n) => DispatcherQueue.TryEnqueue(() => { StatusInfoBar.Title = n.Title; StatusInfoBar.Message = n.Message; StatusInfoBar.Severity = n.Severity; StatusInfoBar.IsOpen = true; });
-        Closed += (_, _) => { _settleTimer.Stop(); _saveSizeTimer.Stop(); FlushWindowSizeSave(); (ContentHost.Content as ListsWorkspacePage)?.FlushPendingSaveSync(); };
+        Closed += (_, _) => { _settleTimer.Stop(); _saveSizeTimer.Stop(); FlushWindowSizeSave(); (ContentHost.Content as ListsWorkspacePage)?.FlushPendingSaveSync(); _tierMakerPage?.Dispose(); };
     }
 
     private DispatcherQueueTimer OneShot(int ms, Action tick) {
@@ -44,7 +45,7 @@ public sealed partial class MainWindow : Window {
 
     public Task InitializeAsync() { NavView.SelectedItem = NavView.MenuItems[0]; ContentHost.Content = new ListsWorkspacePage(); _init = false; return Task.CompletedTask; }
     public void OpenListInWorkspace(Guid id) { _init = true; NavView.SelectedItem = NavView.MenuItems[0]; _init = false; if (ContentHost.Content is ListsWorkspacePage p) _ = p.OpenListAsync(id); else ContentHost.Content = new ListsWorkspacePage(id); }
-    public void OpenTierMakerBrowser() { _init = true; NavView.SelectedItem = NavView.MenuItems[2]; _init = false; ContentHost.Content = new TierMakerBrowserPage(); }
+    public void OpenTierMakerBrowser() { _init = true; NavView.SelectedItem = NavView.MenuItems[2]; _init = false; ContentHost.Content = _tierMakerPage ??= new TierMakerBrowserPage(); }
     public async Task OpenTemplateAsNewListAsync(TierTemplate t, string title, string? desc = null, string? cat = null) {
         var doc = t.CreateTierList(title); if (!string.IsNullOrWhiteSpace(desc)) doc.Description = desc.Trim(); if (!string.IsNullOrWhiteSpace(cat)) doc.Category = cat.Trim();
         await _services.TierListRepository.SaveAsync(doc); OpenListInWorkspace(doc.Id);
@@ -79,7 +80,7 @@ public sealed partial class MainWindow : Window {
     private void OnNav(NavigationView s, NavigationViewSelectionChangedEventArgs a) {
         if (_init) return; if (_services.IsFocusMode) _services.SetFocusMode(false);
         ContentHost.Content = a.IsSettingsSelected ? new SettingsPage()
-            : ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string) switch { "templates" => new TemplatesPage(), "tiermaker" => new TierMakerBrowserPage(), "faq" => new FaqPage(), _ => new ListsWorkspacePage() };
+            : ((a.SelectedItemContainer as NavigationViewItem)?.Tag as string) switch { "templates" => new TemplatesPage(), "tiermaker" => _tierMakerPage ??= new TierMakerBrowserPage(), "faq" => new FaqPage(), _ => new ListsWorkspacePage() };
     }
 
     private void OnPane(NavigationView s, object a) {

@@ -59,7 +59,8 @@ public static class FileOps {
 
 internal static class HttpOps {
     public static HttpClient CreateClient(TimeSpan timeout, string ua, string accept) {
-        var c = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = timeout };
+        var handler = new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(5), MaxConnectionsPerServer = 12 };
+        var c = new HttpClient(handler) { Timeout = timeout, DefaultRequestVersion = HttpVersion.Version20, DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower };
         c.DefaultRequestHeaders.UserAgent.ParseAdd(ua); c.DefaultRequestHeaders.Accept.ParseAdd(accept); return c;
     }
 

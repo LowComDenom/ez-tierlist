@@ -73,10 +73,22 @@ public sealed class FilePickerService {
     }
 }
 
+internal static class BitmapDecodeHelper {
+    // Keep BitmapImage creation and SetSourceAsync on the UI thread (do not use ConfigureAwait(false)).
+    public static async Task<BitmapImage> DecodeAsync(byte[] bytes, int decodeWidth) {
+        var bmp = new BitmapImage { DecodePixelWidth = decodeWidth };
+        using var ms = new MemoryStream(bytes, false);
+        using var ras = ms.AsRandomAccessStream();
+        await bmp.SetSourceAsync(ras);
+        return bmp;
+    }
+}
+
 public sealed class AssetVisualService(AssetStore store) {
     private readonly Dictionary<string, ImageSource> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, double> _ratios = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task<ImageSource?>> _inflight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _loadGate = new(8, 8);
     private AssetStore _store = store; private int _generation;
     public void UpdateAssetStore(AssetStore store) { _generation++; _store = store; _cache.Clear(); _ratios.Clear(); _inflight.Clear(); }
     public void Evict(IEnumerable<string> ids) { foreach (var id in ids) { _cache.Remove(id); _ratios.Remove(id); _inflight.Remove(id); } }
@@ -85,24 +97,21 @@ public sealed class AssetVisualService(AssetStore store) {
 
     private async Task<ImageSource?> LoadAsync(string id) {
         var gen = _generation;
+        await _loadGate.WaitAsync();
         try {
-            if (!_store.TryGetFile(id, out var rec, out var path)) return null;
-            var bmp = new BitmapImage();
-            if (rec.Kind == AssetKind.Image) {
-                bmp.DecodePixelWidth = 400;
-                await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, true);
-                using var ras = fs.AsRandomAccessStream(); await bmp.SetSourceAsync(ras);
-            }
+            if (gen != _generation || !_store.TryGetFile(id, out var rec, out var path)) return null;
+            BitmapImage bmp;
+            if (rec.Kind == AssetKind.Image) bmp = await BitmapDecodeHelper.DecodeAsync(await File.ReadAllBytesAsync(path), 256);
             else {
                 using var th = await (await StorageFile.GetFileFromPathAsync(path)).GetThumbnailAsync(ThumbnailMode.SingleItem, 192, ThumbnailOptions.ResizeThumbnail);
-                if (th is null) return null; await bmp.SetSourceAsync(th);
+                if (th is null) return null; bmp = new(); await bmp.SetSourceAsync(th);
             }
             if (gen != _generation) return null;
             if (bmp.PixelWidth > 0 && bmp.PixelHeight > 0) _ratios[id] = (double)bmp.PixelWidth / bmp.PixelHeight;
             return _cache[id] = bmp;
         }
         catch { return null; }
-        finally { if (gen == _generation) _inflight.Remove(id); }
+        finally { _loadGate.Release(); if (gen == _generation) _inflight.Remove(id); }
     }
 }
 
@@ -112,37 +121,23 @@ public sealed class RemoteImageCache(TierMakerClient client, int maxEntries = 20
     private readonly Dictionary<string, Task<ImageSource?>> _inflight = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _netGate = new(6, 6);
 
-    public async Task<ImageSource?> GetThumbnailAsync(string? url, int decodeWidth = 360, string? referer = null, CancellationToken ct = default) {
+    public async Task<ImageSource?> GetThumbnailAsync(string? url, int decodeWidth = 256, string? referer = null, CancellationToken ct = default) {
         if (string.IsNullOrWhiteSpace(url) || ct.IsCancellationRequested) return null;
         var key = $"{decodeWidth}|{url}";
         if (_cache.TryGetValue(key, out var cached)) return cached;
-
-        if (!_inflight.TryGetValue(key, out var task)) {
-            task = LoadAsync(key, url, decodeWidth, referer);
-            _inflight[key] = task;
-        }
-        try { return await task.WaitAsync(ct); }
-        catch (OperationCanceledException) { return null; }
+        if (!_inflight.TryGetValue(key, out var task)) _inflight[key] = task = LoadAsync(key, url, decodeWidth, referer, ct);
+        try { return await task.WaitAsync(ct); } catch (OperationCanceledException) { return null; }
     }
 
-    private async Task<ImageSource?> LoadAsync(string key, string url, int decodeWidth, string? referer) {
+    private async Task<ImageSource?> LoadAsync(string key, string url, int decodeWidth, string? referer, CancellationToken ct) {
         try {
             (byte[] Bytes, string FileName)? dl;
-            await _netGate.WaitAsync();
-            try { dl = await client.DownloadImageAsync(url, referer); }
+            await _netGate.WaitAsync(ct);
+            try { dl = await client.DownloadImageAsync(url, referer, cacheBytes: true, ct: ct); }
             finally { _netGate.Release(); }
             if (dl is not { } img) return null;
-
-            // Keep BitmapImage creation and SetSourceAsync on the UI thread (do not use ConfigureAwait(false)).
-            var bmp = new BitmapImage { DecodePixelWidth = decodeWidth };
-            using var ms = new MemoryStream(img.Bytes);
-            using var ras = ms.AsRandomAccessStream();
-            await bmp.SetSourceAsync(ras);
-
-            if (!_cache.ContainsKey(key)) {
-                while (_cache.Count >= maxEntries && _order.Count > 0) _cache.Remove(_order.Dequeue());
-                _order.Enqueue(key);
-            }
+            var bmp = await BitmapDecodeHelper.DecodeAsync(img.Bytes, decodeWidth);
+            if (!_cache.ContainsKey(key)) { while (_cache.Count >= maxEntries && _order.Count > 0) _cache.Remove(_order.Dequeue()); _order.Enqueue(key); }
             return _cache[key] = bmp;
         }
         catch { return null; }

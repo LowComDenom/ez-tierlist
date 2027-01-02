@@ -83,7 +83,7 @@ public sealed class FaqPage : Page {
         ### How do I turn an existing tier list into a template?
         Click Save in the editor toolbar and choose Save as Template.... Give it a name, optional description/category, and check Include current items as unranked starter pool if you want future lists made from this template to start with the same items.
         ### How do I browse and import templates from TierMaker?
-        Open TierMaker in the left sidebar (or click Browse TierMaker on the Templates page) to browse tiermaker.com directly inside the built-in browser, search by keyword, or paste any tiermaker.com URL.
+        Open TierMaker in the left sidebar (or click Browse TierMaker on the Templates page) to browse tiermaker.com directly inside the built-in ad-blocked browser (toggle with the shield icon in the toolbar), search by keyword, or paste any tiermaker.com URL.
         When you open a template page (/create/...), click Import This Template to preview its tiers and starter images, customize the title, layout, aspect ratio, or tier color palette, and either Save as Template or Import & Start List right away.
         ## Saving, Exporting & Sharing
         ### How do I save my tier list as a PNG image?

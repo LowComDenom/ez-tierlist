@@ -171,12 +171,17 @@ public sealed class AppServices {
     public ElementTheme GetRequestedTheme() => Config.Appearance.Theme switch { "light" => ElementTheme.Light, "dark" => ElementTheme.Dark, _ => ElementTheme.Default };
     public void ApplyTheme(ContentDialog dlg) => dlg.RequestedTheme = GetRequestedTheme();
 
-    public async Task<HashSet<string>> GetAllReferencedAssetIdsAsync() {
-        var refs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var l in await TierListRepository.GetAllAsync()) refs.UnionWith(l.GetReferencedAssetIds());
-        foreach (var t in await TemplateRepository.ListAsync()) refs.UnionWith(t.GetReferencedAssetIds());
-        return refs;
+    public async Task<(HashSet<string> ListRefs, HashSet<string> TemplateRefs, HashSet<string> AllRefs)> GetReferencedAssetBreakdownAsync() {
+        var listRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tplRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var l in await TierListRepository.GetAllAsync()) listRefs.UnionWith(l.GetReferencedAssetIds());
+        foreach (var t in await TemplateRepository.ListAsync()) tplRefs.UnionWith(t.GetReferencedAssetIds());
+        var allRefs = new HashSet<string>(listRefs, StringComparer.OrdinalIgnoreCase);
+        allRefs.UnionWith(tplRefs);
+        return (listRefs, tplRefs, allRefs);
     }
+
+    public async Task<HashSet<string>> GetAllReferencedAssetIdsAsync() => (await GetReferencedAssetBreakdownAsync()).AllRefs;
 
     public void ApplyTheme(FlyoutBase flyout) {
         if (flyout is Flyout { Content: FrameworkElement fe }) fe.RequestedTheme = GetRequestedTheme();

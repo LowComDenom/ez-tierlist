@@ -7,7 +7,7 @@ public sealed record LibraryBrowserConfig<T>(
     Func<IEnumerable<T>, string?, int, string?, IReadOnlyList<T>> FilterAndSort, Func<List<T>, string> BatchExportName,
     Func<T, Task> OnPrimary, Func<T, Task>? OnEdit, Func<T, Task> OnDuplicate, Func<T, Task> OnExport, Func<T, Task> OnDelete,
     Func<List<T>, Task> OnBatchDuplicate, Func<List<T>, string, Task> OnBatchExport, Func<List<T>, Task> OnBatchDelete,
-    Func<T, Task>? OnDeleteWithAssets = null, Func<Func<Task>, Task>? WrapAction = null);
+    Func<T, Task>? OnDeleteWithAssets = null, Func<Func<Task>, Task>? WrapAction = null, string DeleteWithAssetsLabel = "Delete list & stored items");
 
 public sealed class LibraryBrowserControl : UserControl {
     private const string AllCategories = "All categories";
@@ -168,7 +168,7 @@ public sealed class LibraryBrowserControl : UserControl {
         menu.Items.Add(Ui.MenuItem("Export .zip", "\uEDE1", () => { _ = run(() => cfg.OnExport(item)); }));
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(Ui.MenuItem("Delete", "\uE74D", () => { _ = run(() => cfg.OnDelete(item)); }));
-        if (cfg.OnDeleteWithAssets is not null) menu.Items.Add(Ui.MenuItem("Delete list & stored items", "\uE74D", () => { _ = run(() => cfg.OnDeleteWithAssets(item)); }));
+        if (cfg.OnDeleteWithAssets is not null) menu.Items.Add(Ui.MenuItem(cfg.DeleteWithAssetsLabel, "\uE74D", () => { _ = run(() => cfg.OnDeleteWithAssets(item)); }));
         App.Services.ApplyTheme(menu);
 
         var more = Ui.IconBtn("\uE712", tip: "More actions", iconSize: 14, pad: new(8, 6, 8, 6)); more.Flyout = menu;

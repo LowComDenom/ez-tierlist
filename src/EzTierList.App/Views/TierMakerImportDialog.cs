@@ -68,7 +68,7 @@ public static class TierMakerImportDialog {
             var aspectCombo = Ui.Combo("Item thumbnail aspect ratio", LayoutMetadata.AspectRatios, d.SuggestedAspectRatio, LayoutMetadata.GetAspectRatioLabel, p => selectedAspect = p);
             var mutedChk = new CheckBox { Content = "Use EzTierList muted tier colors" };
             mutedChk.Checked += (_, _) => RebuildTiers(true); mutedChk.Unchecked += (_, _) => RebuildTiers(false);
-            var alsoSaveChk = new CheckBox { Content = "Also save to My Templates when starting a list", IsChecked = true };
+            var alsoSaveChk = new CheckBox { Content = "Also save to My Templates when starting a list", IsChecked = false };
 
             var progressBar = new ProgressBar { Minimum = 0, Maximum = Math.Max(1, d.ImageUrls.Count) };
             var statusTxt = Ui.Text("", 12, opacity: 0.78);

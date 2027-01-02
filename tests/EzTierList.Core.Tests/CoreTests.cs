@@ -877,4 +877,37 @@ public sealed class CoreTests : IDisposable
         loaded.Config.Normalize();
         Assert.Equal("bottom", loaded.Config.Window.PoolDock);
     }
+
+    [Fact]
+    public async Task AssetStore_CleanupDetailed_ClearsReadOnlyStaleIndexAndOldTempFiles()
+    {
+        var (store, src) = (new AssetStore(Sub("cl-data")), Sub("cl-src"));
+        var (keepP, roP, staleP) = (Path.Combine(src, "keep.png"), Path.Combine(src, "ro.png"), Path.Combine(src, "stale.png"));
+        await File.WriteAllBytesAsync(keepP, Encoding.UTF8.GetBytes("keep-data"));
+        await File.WriteAllBytesAsync(roP, Encoding.UTF8.GetBytes("readonly-orphan"));
+        await File.WriteAllBytesAsync(staleP, Encoding.UTF8.GetBytes("stale-index-entry"));
+
+        var (keepRec, roRec, staleRec) = (await store.ImportFileAsync(keepP), await store.ImportFileAsync(roP), await store.ImportFileAsync(staleP));
+        var roDisk = store.GetAssetFilePath(roRec.Id)!;
+        File.SetAttributes(roDisk, FileAttributes.ReadOnly);
+        File.Delete(store.GetAssetFilePath(staleRec.Id)!);
+
+        var oldTmp = Path.Combine(store.AssetsDirectory, ".import-old.tmp");
+        var freshTmp = Path.Combine(store.AssetsDirectory, ".import-fresh.tmp");
+        await File.WriteAllTextAsync(oldTmp, "old");
+        await File.WriteAllTextAsync(freshTmp, "fresh");
+        File.SetLastWriteTimeUtc(oldTmp, DateTime.UtcNow.AddMinutes(-10));
+
+        var (removed, reclaimed, failed, removedIds) = await store.CleanupOrphanedAssetsDetailedAsync(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { keepRec.Id });
+        Assert.Equal(0, failed);
+        Assert.Equal(2, removed); // ro.png + .import-old.tmp
+        Assert.True(reclaimed > 0);
+        Assert.Contains(roRec.Id, removedIds);
+        Assert.Contains(staleRec.Id, removedIds);
+        Assert.False(File.Exists(roDisk));
+        Assert.False(File.Exists(oldTmp));
+        Assert.True(File.Exists(freshTmp));
+        Assert.NotNull(store.GetAssetFilePath(keepRec.Id));
+        Assert.Single(store.ListAllRecords());
+    }
 }

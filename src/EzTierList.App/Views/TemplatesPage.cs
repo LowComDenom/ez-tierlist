@@ -42,7 +42,21 @@ public sealed class TemplatesPage : Page {
             OnBatchDelete: async sel => {
                 foreach (var t in sel) await svc.TemplateRepository.DeleteAsync(t.Id);
                 await ReloadAsync(); svc.Notify("Templates deleted", $"Removed {sel.Count} template(s).", InfoBarSeverity.Informational);
-            }));
+            },
+            OnDeleteWithAssets: async t => {
+                if (!await UiHelpers.ConfirmDeleteTemplateWithAssetsAsync(XamlRoot, t.Name)) return;
+                var candidates = t.GetReferencedAssetIds();
+                await svc.TemplateRepository.DeleteAsync(t.Id);
+                var stillRef = await svc.GetAllReferencedAssetIdsAsync();
+                var toDelete = candidates.Where(a => !stillRef.Contains(a)).ToList();
+                var (removed, bytes) = await svc.AssetStore.DeleteAssetsAsync(toDelete);
+                svc.AssetVisuals.Evict(toDelete);
+                await ReloadAsync();
+                var detail = removed > 0 ? $"Removed \"{t.Name}\" and {removed} stored file(s) ({bytes / (1024.0 * 1024.0):F2} MB reclaimed)." : $"Removed \"{t.Name}\".";
+                if (candidates.Count > toDelete.Count) detail += $" Kept {candidates.Count - toDelete.Count} file(s) still used by other lists or templates.";
+                svc.Notify("Template & stored items deleted", detail, InfoBarSeverity.Informational);
+            },
+            DeleteWithAssetsLabel: "Delete template & stored items"));
 
         var actions = Ui.HStack(8,
             Ui.Btn("Restore Built-in", async () => { var n = await svc.TemplateRepository.RestoreSeedTemplatesAsync(); await ReloadAsync(); svc.Notify("Built-in templates", n > 0 ? $"Restored {n} template(s)." : "All built-in templates are present.", InfoBarSeverity.Success); }),

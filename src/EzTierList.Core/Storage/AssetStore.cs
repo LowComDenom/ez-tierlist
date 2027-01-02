@@ -62,22 +62,59 @@ public sealed class AssetStore {
         record = rec; fullPath = path; return true;
     }
 
-    public Task<(int RemovedCount, long BytesReclaimed)> DeleteAssetsAsync(IEnumerable<string> ids, CancellationToken ct = default) =>
-        new HashSet<string>(ids.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase) is { Count: > 0 } t ? DeleteCoreAsync(t.Contains, null, ct) : Task.FromResult((0, 0L));
-    public Task<(int RemovedCount, long BytesReclaimed)> CleanupOrphanedAssetsAsync(ISet<string> refs, CancellationToken ct = default) =>
-        new HashSet<string>(refs, StringComparer.OrdinalIgnoreCase) is var r ? DeleteCoreAsync(id => !r.Contains(id), r, ct) : Task.FromResult((0, 0L));
+    public async Task<(int RemovedCount, long BytesReclaimed)> DeleteAssetsAsync(IEnumerable<string> ids, CancellationToken ct = default) {
+        var targets = new HashSet<string>(ids.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
+        if (targets.Count == 0) return (0, 0L);
+        var r = await DeleteCoreAsync(targets.Contains, null, ct);
+        return (r.RemovedCount, r.BytesReclaimed);
+    }
 
-    private async Task<(int RemovedCount, long BytesReclaimed)> DeleteCoreAsync(Func<string, bool> shouldRemove, HashSet<string>? keepRefs, CancellationToken ct) {
+    public async Task<(int RemovedCount, long BytesReclaimed)> CleanupOrphanedAssetsAsync(ISet<string> refs, CancellationToken ct = default) {
+        var r = await CleanupOrphanedAssetsDetailedAsync(refs, ct);
+        return (r.RemovedCount, r.BytesReclaimed);
+    }
+
+    public Task<(int RemovedCount, long BytesReclaimed, int FailedCount, List<string> RemovedIds)> CleanupOrphanedAssetsDetailedAsync(ISet<string> refs, CancellationToken ct = default) {
+        var keep = new HashSet<string>(refs, StringComparer.OrdinalIgnoreCase);
+        return DeleteCoreAsync(id => !keep.Contains(id), keep, ct);
+    }
+
+    private async Task<(int RemovedCount, long BytesReclaimed, int FailedCount, List<string> RemovedIds)> DeleteCoreAsync(Func<string, bool> shouldRemove, HashSet<string>? keepRefs, CancellationToken ct) {
         await _gate.WaitAsync(ct);
         try {
-            EnsureLoadedLocked(); int removed = 0; long reclaimed = 0;
-            bool DelDisk(string fp) { if (!File.Exists(fp)) return true; try { var fi = new FileInfo(fp); var len = fi.Length; fi.Delete(); reclaimed += len; removed++; return true; } catch { return false; } }
-            foreach (var id in _index.Keys.Where(shouldRemove).ToList()) if (_index.TryGetValue(id, out var rec) && DelDisk(Path.Combine(AssetsDirectory, rec.StoredFileName))) _index.TryRemove(id, out _);
+            EnsureLoadedLocked(); int removed = 0, failed = 0; long reclaimed = 0; List<string> removedIds = [];
+            async Task<bool> TryDeleteDiskAsync(string fp) {
+                if (!File.Exists(fp)) return true;
+                for (var attempt = 0; ; attempt++) {
+                    try {
+                        var fi = new FileInfo(fp); var len = fi.Length;
+                        if ((fi.Attributes & FileAttributes.ReadOnly) != 0) fi.Attributes = FileAttributes.Normal;
+                        fi.Delete(); reclaimed += len; removed++; return true;
+                    }
+                    catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 3) {
+                        await Task.Delay(30 * (attempt + 1), ct);
+                    }
+                    catch { failed++; return false; }
+                }
+            }
+            foreach (var id in _index.Keys.Where(shouldRemove).ToList())
+                if (_index.TryGetValue(id, out var rec) && await TryDeleteDiskAsync(Path.Combine(AssetsDirectory, rec.StoredFileName))) {
+                    _index.TryRemove(id, out _); removedIds.Add(id);
+                }
             if (keepRefs is not null && Directory.Exists(AssetsDirectory)) {
                 var keep = _index.Where(k => keepRefs.Contains(k.Key)).Select(k => k.Value.StoredFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                foreach (var fp in Directory.EnumerateFiles(AssetsDirectory)) { var fn = Path.GetFileName(fp); if (!fn.Equals("index.json", StringComparison.OrdinalIgnoreCase) && !fn.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && !keep.Contains(fn)) DelDisk(fp); }
+                var staleCutoff = DateTime.UtcNow.AddMinutes(-5);
+                foreach (var fp in Directory.EnumerateFiles(AssetsDirectory)) {
+                    var fn = Path.GetFileName(fp);
+                    if (fn.Equals("index.json", StringComparison.OrdinalIgnoreCase) || keep.Contains(fn)) continue;
+                    if (fn.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)) {
+                        try { if (File.GetLastWriteTimeUtc(fp) >= staleCutoff) continue; } catch { continue; }
+                    }
+                    await TryDeleteDiskAsync(fp);
+                }
             }
-            await SaveIndexLockedAsync(ct); return (removed, reclaimed);
+            await SaveIndexLockedAsync(ct);
+            return (removed, reclaimed, failed, removedIds);
         }
         finally { _gate.Release(); }
     }

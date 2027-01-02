@@ -33,7 +33,12 @@ public sealed class SettingsPage : Page {
         var updStatus = Ui.Text("", 12, opacity: 0.68, wrap: true).Align(v: VerticalAlignment.Center);
         Button scBtn = null!, updBtn = null!;
 
-        void RefreshStats() { var recs = svc.AssetStore.ListAllRecords(); statsTxt.Text = $"{recs.Count} managed asset(s) · {recs.Sum(r => r.SizeBytes) / (1024.0 * 1024.0):F2} MB"; }
+        async Task RefreshStatsAsync() {
+            var recs = svc.AssetStore.ListAllRecords();
+            var (listRefs, tplRefs, allRefs) = await svc.GetReferencedAssetBreakdownAsync();
+            var (inLists, inTpls, unused) = (recs.Count(r => listRefs.Contains(r.Id)), recs.Count(r => tplRefs.Contains(r.Id)), recs.Count(r => !allRefs.Contains(r.Id)));
+            statsTxt.Text = $"{recs.Count} managed asset(s) · {recs.Sum(r => r.SizeBytes) / (1024.0 * 1024.0):F2} MB ({inLists} in lists · {inTpls} in templates · {unused} unused)";
+        }
         void SyncShortcut() { var has = svc.StartMenuShortcut.Exists(); scStatus.Text = has ? "Installed in Start Menu" : "Not installed in Start Menu"; scBtn.Content = has ? "Remove from Start Menu" : "Add to Start Menu"; }
         void SyncUpdate() { updBtn.IsEnabled = !_isUpdating; updBtn.Content = _isUpdating ? (svc.AvailableUpdate is not null ? "Updating..." : "Checking...") : (svc.AvailableUpdate is not null ? "Update" : "Check for updates"); }
 
@@ -44,7 +49,7 @@ public sealed class SettingsPage : Page {
                 themeCombo.SelectedIndex = c.Appearance.Theme switch { "light" => 1, "dark" => 2, _ => 0 }; tileCombo.SelectedIndex = (int)c.GetTileSizeEnum();
                 labelsToggle.IsOn = c.Appearance.ShowItemLabels; labelWBox.Value = c.Appearance.TierLabelWidth;
                 confirmToggle.IsOn = c.General.ConfirmDelete; openLastToggle.IsOn = c.General.OpenLastListOnStartup;
-                dataDirTxt.Text = svc.DataDirectory; RefreshStats(); SyncShortcut();
+                dataDirTxt.Text = svc.DataDirectory; _ = svc.RunSafeAsync(RefreshStatsAsync, "Could not inspect assets"); SyncShortcut();
                 if (svc.AvailableUpdate is { } a && string.IsNullOrWhiteSpace(updStatus.Text)) updStatus.Text = $"Update available: {a.VersionText}";
                 SyncUpdate();
             }
@@ -106,8 +111,19 @@ public sealed class SettingsPage : Page {
             }),
             Ui.Btn("Open Folder", () => { if (!svc.ShellLauncher.OpenFolder(svc.DataDirectory, out var e) && e is not null) svc.Notify("Cannot open data folder", e, InfoBarSeverity.Warning); }),
             Ui.Btn("Clean Unused Assets", async () => {
-                var (n, b) = await svc.AssetStore.CleanupOrphanedAssetsAsync(await svc.GetAllReferencedAssetIdsAsync()); RefreshStats();
-                svc.Notify("Cleanup complete", n > 0 ? $"Removed {n} unused asset(s) ({b / (1024.0 * 1024.0):F2} MB reclaimed)." : "No unused assets found.", InfoBarSeverity.Success);
+                var (listRefs, tplRefs, allRefs) = await svc.GetReferencedAssetBreakdownAsync();
+                var (n, b, failed, removedIds) = await svc.AssetStore.CleanupOrphanedAssetsDetailedAsync(allRefs);
+                if (removedIds.Count > 0) svc.AssetVisuals.Evict(removedIds);
+                await RefreshStatsAsync();
+                var tplOnly = tplRefs.Count(id => !listRefs.Contains(id));
+                if (failed > 0)
+                    svc.Notify("Cleanup partially completed", $"Removed {n} unused asset(s) ({b / (1024.0 * 1024.0):F2} MB reclaimed), but {failed} file(s) could not be deleted because they are in use.", InfoBarSeverity.Warning);
+                else if (n > 0)
+                    svc.Notify("Cleanup complete", $"Removed {n} unused asset(s) ({b / (1024.0 * 1024.0):F2} MB reclaimed).", InfoBarSeverity.Success);
+                else if (tplOnly > 0)
+                    svc.Notify("No unused assets found", $"{tplOnly} asset(s) are still referenced by saved Templates. Delete unused templates (or use \"Delete template & stored items\") to free them.", InfoBarSeverity.Informational);
+                else
+                    svc.Notify("Cleanup complete", "No unused assets found.", InfoBarSeverity.Success);
             }));
 
         var verTxt = Ui.Text(AppVersion, 12, bold: true); verTxt.IsTextSelectionEnabled = true;

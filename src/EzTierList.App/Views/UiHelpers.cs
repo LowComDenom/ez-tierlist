@@ -477,5 +477,7 @@ public static class UiHelpers {
     public static Task<bool> ConfirmDeleteAsync(XamlRoot root, string title, string msg) => !App.Services.Config.General.ConfirmDelete ? Task.FromResult(true) : Dialogs.ShowConfirmAsync(root, title, msg, "Delete", false);
     public static Task<bool> ConfirmDeleteListWithAssetsAsync(XamlRoot root, string title) => ConfirmDeleteAsync(root, "Delete list & stored items?",
         $"Permanently delete \"{title}\", all of its items, and their stored files from the data store? (Files still used by other lists or templates will be kept.)");
+    public static Task<bool> ConfirmDeleteTemplateWithAssetsAsync(XamlRoot root, string name) => ConfirmDeleteAsync(root, "Delete template & stored items?",
+        $"Permanently delete \"{name}\", its starter items, and their stored files from the data store? (Files still used by other lists or templates will be kept.)");
     public static ComboBox BuildLayoutCombo(string? hdr = null, int sel = 0) { var cb = new ComboBox { Header = hdr, HorizontalAlignment = HorizontalAlignment.Stretch }; foreach (var l in LayoutMetadata.All) cb.Items.Add(LayoutMetadata.GetDisplayName(l)); cb.SelectedIndex = Math.Clamp(sel, 0, LayoutMetadata.All.Count - 1); return cb; }
 }

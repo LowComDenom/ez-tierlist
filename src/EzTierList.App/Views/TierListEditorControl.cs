@@ -1,19 +1,38 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Input;
+using Windows.Foundation;
 using Windows.System;
 
 namespace EzTierList.App.Views;
 
 public sealed class TierListEditorControl : UserControl {
+    private sealed class CursorBox : Grid {
+        public CursorBox(InputSystemCursorShape shape) => ProtectedCursor = InputSystemCursor.Create(shape);
+    }
+
     private readonly ListsWorkspaceViewModel _workspace;
     private readonly TierListEditorViewModel _vm;
     private readonly Func<Func<Task>, Task> _runSafe;
     private readonly LayoutSurface _surface = new();
-    private readonly Grid _unrankedHost = new(), _headerBar;
-    private readonly Border _tierSelBar, _unrankedTray;
+    private readonly Grid _unrankedHost = new(), _headerBar, _workArea, _dockGrid, _dockSlot = new(), _floatFrame = new();
+    private readonly Canvas _floatCanvas = new();
+    private readonly Border _tierSelBar, _unrankedTray, _dockPreview;
     private readonly Button _exitFocusBtn;
+
+    private string _poolDock;
+    private double _poolW, _poolH, _poolX, _poolY;
+    private bool _movingPool, _poolMoved;
+    private Point _moveStartPt, _moveGrabOffset;
+    private string? _hoverDock;
+    private bool _resizingPool;
+    private int _rzDx, _rzDy;
+    private Point _rzStartPt;
+    private double _rzOrigW, _rzOrigH, _rzOrigX, _rzOrigY;
 
     public TierListEditorControl(ListsWorkspaceViewModel workspace, Func<Func<Task>, Task> runSafe) {
         _workspace = workspace; _vm = workspace.Editor; _runSafe = runSafe; var syncing = false;
+        var winCfg = App.Services.Config.Window;
+        (_poolDock, _poolW, _poolH, _poolX, _poolY) = (winCfg.PoolDock, winCfg.PoolWidth, winCfg.PoolHeight, winCfg.PoolX, winCfg.PoolY);
 
         var clearIconItem = Ui.MenuItem("Clear icon", null, () => { _ = _vm.MutateAsync(d => { if (string.IsNullOrWhiteSpace(d.IconAssetId)) return false; d.IconAssetId = null; d.Touch(); return true; }, true); });
         var (iconPh, iconImg) = (Ui.Icon("\uE8FD", 28).Align(opacity: 0.65), new Image { Stretch = Stretch.UniformToFill });
@@ -67,23 +86,53 @@ public sealed class TierListEditorControl : UserControl {
             Children = { Ui.HStack(8, selSummary, Ui.Btn("Select All", _vm.SelectAllTiers), clearSelBtn), Ui.HStack(8, colorSelBtn, delSelBtn, Ui.Btn("Done", () => _vm.IsTierSelectionMode = false, accent: true)).Align(HorizontalAlignment.Right) }
         }, "EzSecondaryCardBorderStyle", new(12, 8, 12, 8));
 
-        var emptyUnranked = Ui.Text("No unranked items. Add files, create a text item, or drag items here.", 12, opacity: 0.52, center: true).Align(v: VerticalAlignment.Center);
+        // Movable + resizable Unranked Pool
+        var emptyUnranked = Ui.Text("No unranked items. Add files, create a text item, or drag items here.", 12, opacity: 0.52, wrap: true, center: true).Align(HorizontalAlignment.Center, VerticalAlignment.Center, new(8));
+        var dockBtn = Ui.IconBtn("\uE8A7", tip: "Move / dock unranked pool", iconSize: 12, pad: new(6, 5, 6, 5));
+        dockBtn.Flyout = Ui.Menu(
+            Ui.MenuItem("Dock bottom", "\uE74B", () => SetPoolDock("bottom", true)),
+            Ui.MenuItem("Dock top", "\uE74A", () => SetPoolDock("top", true)),
+            Ui.MenuItem("Dock left", "\uE72B", () => SetPoolDock("left", true)),
+            Ui.MenuItem("Dock right", "\uE72A", () => SetPoolDock("right", true)),
+            new MenuFlyoutSeparator(),
+            Ui.MenuItem("Float freely", "\uE8A7", () => SetPoolDock("float", true)));
+
+        var dragHandle = new CursorBox(InputSystemCursorShape.SizeAll) {
+            Background = ColorHelperEx.ToBrush("#00000000"), VerticalAlignment = VerticalAlignment.Stretch,
+            Children = { Ui.Grid("Auto,*", colGap: 6, items: [
+                (Ui.Icon("\uE784", 12).Align(v: VerticalAlignment.Center, opacity: 0.55), 0, 0),
+                (Ui.Text("Unranked · Drop files here", 12, opacity: 0.58, trim: true).Align(v: VerticalAlignment.Center), 0, 1)
+            ]) }
+        };
+        ToolTipService.SetToolTip(dragHandle, "Drag to move or dock • Double-click to reset to bottom");
+        dragHandle.DoubleTapped += (_, e) => { e.Handled = true; SetPoolDock("bottom", true); };
+
         var trayBtns = Ui.HStack(6,
-            Ui.Btn("+ Text Item", async () => { if (await Dialogs.ShowAddTextItemAsync(XamlRoot) is { } r) await _vm.AddTextItemAsync(r.Label, r.Notes); }),
-            Ui.Btn("+ Add Files", async () => { var fs = await App.Services.FilePicker.PickFilesAsync(); if (fs.Count > 0) await _vm.AddFilesAsync(fs.Select(f => f.Path)); }, accent: true)).Align(HorizontalAlignment.Right);
-        _unrankedTray = Ui.Border(Ui.Stack(8,
-            new Grid { Children = { Ui.Text("Drop images or files anywhere here", 12, opacity: 0.55).Align(v: VerticalAlignment.Center), trayBtns } },
-            new Grid { MinHeight = 88, MaxHeight = 180, Children = { emptyUnranked, new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _unrankedHost } } }),
-            "EzCardBorderStyle", new(12, 10, 12, 10));
+            Ui.Btn("+ Text", async () => { if (await Dialogs.ShowAddTextItemAsync(XamlRoot) is { } r) await _vm.AddTextItemAsync(r.Label, r.Notes); }, "Add a text item", pad: new(8, 4, 8, 4)),
+            Ui.Btn("+ Files", async () => { var fs = await App.Services.FilePicker.PickFilesAsync(); if (fs.Count > 0) await _vm.AddFilesAsync(fs.Select(f => f.Path)); }, "Add images or files", accent: true, pad: new(8, 4, 8, 4)),
+            dockBtn).Align(HorizontalAlignment.Right, VerticalAlignment.Center);
+
+        var trayHeader = Ui.Grid("*,Auto", colGap: 8, items: [(dragHandle, 0, 0), (trayBtns, 0, 1)]);
+        var trayBody = new Grid { Children = { emptyUnranked, new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _unrankedHost } } };
+        _unrankedTray = Ui.Border(Ui.Grid(rows: "Auto,*", rowGap: 8, items: [(trayHeader, 0, 0), (trayBody, 1, 0)]), "EzCardBorderStyle", new(12, 8, 12, 10));
         UiHelpers.AttachDrop(_unrankedTray, "Move to unranked", id => _vm.MutateAsync(d => d.UnplaceItem(id)), ps => _vm.AddFilesAsync(ps), p => _vm.AddBrowserDropAsync(p));
+
+        _dockPreview = Ui.Border(style: "EzDockPreviewBorderStyle");
+        _dockPreview.IsHitTestVisible = false; _dockPreview.Visibility = Visibility.Collapsed;
+        _dockGrid = Ui.Grid("Auto,*,Auto", "Auto,*,Auto", items: [(_surface, 1, 1)]);
+        _workArea = new Grid { Children = { _dockGrid, _dockPreview, _floatCanvas } };
+
+        WirePoolMove(dragHandle);
+        _workArea.SizeChanged += (_, _) => ClampPoolLayout();
+        ApplyPoolLayout();
 
         _exitFocusBtn = Ui.Btn(Ui.HStack(6, Ui.Icon("\uE73F", 12), Ui.Text("Exit Focus", 12)), () => App.Services.SetFocusMode(false), "Exit Focus Mode (Esc)")
             .Align(HorizontalAlignment.Right, VerticalAlignment.Top, new(10), 0.72);
         _exitFocusBtn.Visibility = Visibility.Collapsed;
 
         _surface.EditItemRequested += (_, item) => _ = EditItemAsync(item); _surface.Bind(_vm); _vm.LayoutSurfaceInvalidated += RenderUnranked;
-        var root = Ui.Grid(rows: "Auto,Auto,*,Auto", rowGap: 10, items: [(_headerBar, 0, 0), (_tierSelBar, 1, 0), (_surface, 2, 0), (_unrankedTray, 3, 0), (_exitFocusBtn, 0, 0)]);
-        Grid.SetRowSpan(_exitFocusBtn, 4); Content = root;
+        var root = Ui.Grid(rows: "Auto,Auto,*", rowGap: 10, items: [(_headerBar, 0, 0), (_tierSelBar, 1, 0), (_workArea, 2, 0), (_exitFocusBtn, 0, 0)]);
+        Grid.SetRowSpan(_exitFocusBtn, 3); Content = root;
 
         foreach (var (k, m, ign, act) in new (VirtualKey, VirtualKeyModifiers, bool, Action)[] {
             (VirtualKey.Z, VirtualKeyModifiers.Control, true, () => { _ = _vm.UndoAsync(); }), (VirtualKey.Y, VirtualKeyModifiers.Control, true, () => { _ = _vm.RedoAsync(); }),
@@ -109,13 +158,216 @@ public sealed class TierListEditorControl : UserControl {
         }
         void SyncFocus(object? s, bool on) {
             if (on) _vm.IsTierSelectionMode = false;
-            _headerBar.Visibility = _unrankedTray.Visibility = Ui.Vis(!on); _tierSelBar.Visibility = Ui.Vis(!on && _vm.IsTierSelectionMode); _exitFocusBtn.Visibility = Ui.Vis(on);
+            _headerBar.Visibility = Ui.Vis(!on);
+            _dockSlot.Visibility = Ui.Vis(!on && _poolDock != "float");
+            _floatCanvas.Visibility = Ui.Vis(!on && _poolDock == "float");
+            _tierSelBar.Visibility = Ui.Vis(!on && _vm.IsTierSelectionMode);
+            _exitFocusBtn.Visibility = Ui.Vis(on);
         }
 
         _vm.StateChanged += Sync;
         Loaded += (_, _) => { App.Services.FocusModeChanged += SyncFocus; SyncFocus(null, App.Services.IsFocusMode); Sync(); };
         Unloaded += (_, _) => App.Services.FocusModeChanged -= SyncFocus;
         Sync(); RenderUnranked();
+    }
+
+    private void SetPoolDock(string dock, bool persist) {
+        _poolDock = dock;
+        if (dock == "float" && (_poolX < 0 || _poolY < 0)) {
+            var (aw, ah) = (_workArea.ActualWidth, _workArea.ActualHeight);
+            _poolW = Math.Clamp(_poolW, 280, Math.Max(280, aw * 0.65));
+            _poolH = Math.Clamp(_poolH, 140, Math.Max(140, ah * 0.55));
+            _poolX = Math.Max(12, aw - _poolW - 16);
+            _poolY = Math.Max(12, ah - _poolH - 16);
+        }
+        ApplyPoolLayout();
+        if (persist) SavePoolState();
+    }
+
+    private void ApplyPoolLayout() {
+        _dockGrid.Children.Remove(_dockSlot);
+        _dockSlot.Children.Clear(); _dockSlot.RowDefinitions.Clear(); _dockSlot.ColumnDefinitions.Clear();
+        _floatCanvas.Children.Clear(); _floatFrame.Children.Clear();
+        _unrankedTray.Width = double.NaN; _unrankedTray.Height = double.NaN;
+        _dockSlot.Width = double.NaN; _dockSlot.Height = double.NaN;
+
+        var focus = App.Services.IsFocusMode;
+        if (_poolDock == "float") {
+            _unrankedTray.Style = Ui.Styled("EzFloatingPoolBorderStyle");
+            _floatFrame.Children.Add(_unrankedTray);
+            AddFloatResizeHandle(InputSystemCursorShape.SizeWestEast, -1, 0, HorizontalAlignment.Left, VerticalAlignment.Stretch, 6, double.NaN);
+            AddFloatResizeHandle(InputSystemCursorShape.SizeWestEast, 1, 0, HorizontalAlignment.Right, VerticalAlignment.Stretch, 6, double.NaN);
+            AddFloatResizeHandle(InputSystemCursorShape.SizeNorthSouth, 0, -1, HorizontalAlignment.Stretch, VerticalAlignment.Top, double.NaN, 6);
+            AddFloatResizeHandle(InputSystemCursorShape.SizeNorthSouth, 0, 1, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, double.NaN, 6);
+            var corner = AddFloatResizeHandle(InputSystemCursorShape.SizeNorthwestSoutheast, 1, 1, HorizontalAlignment.Right, VerticalAlignment.Bottom, 16, 16);
+            corner.Children.Add(Ui.Icon("\uE740", 9).Align(HorizontalAlignment.Right, VerticalAlignment.Bottom, new(0, 0, 3, 3), 0.5));
+            _floatCanvas.Children.Add(_floatFrame);
+            _dockSlot.Visibility = Visibility.Collapsed;
+            _floatCanvas.Visibility = Ui.Vis(!focus);
+            ClampPoolLayout();
+            return;
+        }
+
+        _unrankedTray.Style = Ui.Styled("EzCardBorderStyle");
+        var horiz = _poolDock is "bottom" or "top";
+        var grip = MakeSplitter(horiz, _poolDock switch { "bottom" => (0, -1), "top" => (0, 1), "left" => (1, 0), _ => (-1, 0) });
+        if (horiz) {
+            var isBot = _poolDock == "bottom";
+            _dockSlot.RowDefinitions.Add(new() { Height = isBot ? GridLength.Auto : new(1, GridUnitType.Star) });
+            _dockSlot.RowDefinitions.Add(new() { Height = isBot ? new(1, GridUnitType.Star) : GridLength.Auto });
+            Grid.SetRow(grip, isBot ? 0 : 1); Grid.SetRow(_unrankedTray, isBot ? 1 : 0);
+            _dockSlot.Children.Add(grip); _dockSlot.Children.Add(_unrankedTray);
+            Grid.SetRow(_dockSlot, isBot ? 2 : 0); Grid.SetColumn(_dockSlot, 0);
+            Grid.SetRowSpan(_dockSlot, 1); Grid.SetColumnSpan(_dockSlot, 3);
+        }
+        else {
+            var isRight = _poolDock == "right";
+            _dockSlot.ColumnDefinitions.Add(new() { Width = isRight ? GridLength.Auto : new(1, GridUnitType.Star) });
+            _dockSlot.ColumnDefinitions.Add(new() { Width = isRight ? new(1, GridUnitType.Star) : GridLength.Auto });
+            Grid.SetColumn(grip, isRight ? 0 : 1); Grid.SetColumn(_unrankedTray, isRight ? 1 : 0);
+            _dockSlot.Children.Add(grip); _dockSlot.Children.Add(_unrankedTray);
+            Grid.SetRow(_dockSlot, 0); Grid.SetColumn(_dockSlot, isRight ? 2 : 0);
+            Grid.SetRowSpan(_dockSlot, 3); Grid.SetColumnSpan(_dockSlot, 1);
+        }
+        _dockGrid.Children.Add(_dockSlot);
+        _dockSlot.Visibility = Ui.Vis(!focus);
+        _floatCanvas.Visibility = Visibility.Collapsed;
+        ClampPoolLayout();
+    }
+
+    private CursorBox MakeSplitter(bool horizontal, (int Dx, int Dy) dir) {
+        var pill = Ui.Border(style: "EzSubtlePillBorderStyle", radius: 2, w: horizontal ? 44 : 4, h: horizontal ? 4 : 44)
+            .Align(HorizontalAlignment.Center, VerticalAlignment.Center, opacity: 0.65);
+        var bar = new CursorBox(horizontal ? InputSystemCursorShape.SizeNorthSouth : InputSystemCursorShape.SizeWestEast) {
+            Background = ColorHelperEx.ToBrush("#00000000"), Height = horizontal ? 10 : double.NaN, Width = horizontal ? double.NaN : 10,
+            Children = { pill }
+        };
+        ToolTipService.SetToolTip(bar, "Drag to resize unranked pool");
+        bar.PointerEntered += (_, _) => pill.Opacity = 1;
+        bar.PointerExited += (_, _) => { if (!_resizingPool) pill.Opacity = 0.65; };
+        WireResizeHandle(bar, dir.Dx, dir.Dy);
+        return bar;
+    }
+
+    private CursorBox AddFloatResizeHandle(InputSystemCursorShape shape, int dx, int dy, HorizontalAlignment h, VerticalAlignment v, double w, double ht) {
+        var box = new CursorBox(shape) { Background = ColorHelperEx.ToBrush("#00000000"), HorizontalAlignment = h, VerticalAlignment = v, Width = w, Height = ht };
+        WireResizeHandle(box, dx, dy);
+        _floatFrame.Children.Add(box);
+        return box;
+    }
+
+    private void WirePoolMove(UIElement handle) {
+        handle.PointerPressed += (_, e) => {
+            if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            _movingPool = true; _poolMoved = false; _hoverDock = null;
+            _moveStartPt = e.GetCurrentPoint(_workArea).Position;
+            _moveGrabOffset = e.GetCurrentPoint(_unrankedTray).Position;
+            _workArea.CapturePointer(e.Pointer); e.Handled = true;
+        };
+        _workArea.PointerMoved += (_, e) => {
+            var pt = e.GetCurrentPoint(_workArea).Position;
+            if (_movingPool) {
+                if (!e.GetCurrentPoint(_workArea).Properties.IsLeftButtonPressed) { FinishPoolMove(); return; }
+                if (!_poolMoved && Math.Abs(pt.X - _moveStartPt.X) <= 6 && Math.Abs(pt.Y - _moveStartPt.Y) <= 6) return;
+                _poolMoved = true;
+                if (_poolDock != "float") {
+                    _poolW = Math.Clamp(_poolDock is "left" or "right" ? _poolW : Math.Min(_workArea.ActualWidth * 0.55, 520), 280, Math.Max(280, _workArea.ActualWidth - 24));
+                    _poolH = Math.Clamp(_poolDock is "bottom" or "top" ? _poolH : 220, 140, Math.Max(140, _workArea.ActualHeight - 24));
+                    _moveGrabOffset = new(Math.Min(_moveGrabOffset.X, _poolW * 0.5), Math.Min(_moveGrabOffset.Y, 22));
+                    _poolDock = "float";
+                    ApplyPoolLayout();
+                }
+                _poolX = pt.X - _moveGrabOffset.X; _poolY = pt.Y - _moveGrabOffset.Y;
+                ClampPoolLayout();
+                UpdateDockPreview(pt);
+                e.Handled = true;
+            }
+            else if (_resizingPool) {
+                if (!e.GetCurrentPoint(_workArea).Properties.IsLeftButtonPressed) { FinishPoolResize(); return; }
+                var (dx, dy) = (pt.X - _rzStartPt.X, pt.Y - _rzStartPt.Y);
+                var (aw, ah) = (Math.Max(320, _workArea.ActualWidth), Math.Max(240, _workArea.ActualHeight));
+                if (_poolDock == "float") {
+                    if (_rzDx > 0) _poolW = Math.Clamp(_rzOrigW + dx, 260, Math.Max(260, aw - _rzOrigX));
+                    else if (_rzDx < 0) { var nw = Math.Clamp(_rzOrigW - dx, 260, _rzOrigX + _rzOrigW); _poolX = _rzOrigX + _rzOrigW - nw; _poolW = nw; }
+                    if (_rzDy > 0) _poolH = Math.Clamp(_rzOrigH + dy, 128, Math.Max(128, ah - _rzOrigY));
+                    else if (_rzDy < 0) { var nh = Math.Clamp(_rzOrigH - dy, 128, _rzOrigY + _rzOrigH); _poolY = _rzOrigY + _rzOrigH - nh; _poolH = nh; }
+                }
+                else {
+                    if (_rzDx != 0) _poolW = Math.Clamp(_rzOrigW + dx * _rzDx, 240, Math.Max(240, aw * 0.65));
+                    if (_rzDy != 0) _poolH = Math.Clamp(_rzOrigH + dy * _rzDy, 112, Math.Max(112, ah * 0.7));
+                }
+                ClampPoolLayout();
+                e.Handled = true;
+            }
+        };
+        _workArea.PointerReleased += (_, e) => { if (_movingPool) { FinishPoolMove(); e.Handled = true; } else if (_resizingPool) { FinishPoolResize(); e.Handled = true; } };
+        _workArea.PointerCaptureLost += (_, _) => { if (_movingPool) FinishPoolMove(); else if (_resizingPool) FinishPoolResize(); };
+    }
+
+    private void WireResizeHandle(UIElement handle, int dx, int dy) {
+        handle.PointerPressed += (_, e) => {
+            if (!e.GetCurrentPoint(handle).Properties.IsLeftButtonPressed) return;
+            _resizingPool = true; _rzDx = dx; _rzDy = dy;
+            _rzStartPt = e.GetCurrentPoint(_workArea).Position;
+            (_rzOrigW, _rzOrigH, _rzOrigX, _rzOrigY) = (_poolW, _poolH, _poolX, _poolY);
+            _workArea.CapturePointer(e.Pointer); e.Handled = true;
+        };
+    }
+
+    private void UpdateDockPreview(Point pt) {
+        const double edge = 26;
+        var (aw, ah) = (_workArea.ActualWidth, _workArea.ActualHeight);
+        _hoverDock = pt.Y >= ah - edge ? "bottom" : pt.Y <= edge ? "top" : pt.X <= edge ? "left" : pt.X >= aw - edge ? "right" : null;
+        if (_hoverDock is null) { _dockPreview.Visibility = Visibility.Collapsed; return; }
+        _dockPreview.Visibility = Visibility.Visible;
+        _dockPreview.HorizontalAlignment = _hoverDock switch { "left" => HorizontalAlignment.Left, "right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Stretch };
+        _dockPreview.VerticalAlignment = _hoverDock switch { "top" => VerticalAlignment.Top, "bottom" => VerticalAlignment.Bottom, _ => VerticalAlignment.Stretch };
+        _dockPreview.Width = _hoverDock is "left" or "right" ? Math.Clamp(_poolW, 240, Math.Max(240, aw * 0.45)) : double.NaN;
+        _dockPreview.Height = _hoverDock is "top" or "bottom" ? Math.Clamp(_poolH, 112, Math.Max(112, ah * 0.45)) : double.NaN;
+    }
+
+    private void FinishPoolMove() {
+        var snap = _hoverDock; var moved = _poolMoved;
+        _movingPool = false; _poolMoved = false; _hoverDock = null;
+        _dockPreview.Visibility = Visibility.Collapsed;
+        _workArea.ReleasePointerCaptures();
+        if (!moved) return;
+        if (snap is not null) { _poolDock = snap; ApplyPoolLayout(); }
+        SavePoolState();
+    }
+
+    private void FinishPoolResize() {
+        _resizingPool = false; _workArea.ReleasePointerCaptures(); SavePoolState();
+    }
+
+    private void ClampPoolLayout() {
+        var (aw, ah) = (_workArea.ActualWidth, _workArea.ActualHeight);
+        if (_poolDock == "float") {
+            if (aw > 60 && ah > 60) {
+                _poolW = Math.Clamp(_poolW, 260, Math.Max(260, aw));
+                _poolH = Math.Clamp(_poolH, 128, Math.Max(128, ah));
+                if (_poolX < 0 || _poolY < 0) { _poolX = Math.Max(12, aw - _poolW - 16); _poolY = Math.Max(12, ah - _poolH - 16); }
+                _poolX = Math.Clamp(_poolX, 0, Math.Max(0, aw - _poolW));
+                _poolY = Math.Clamp(_poolY, 0, Math.Max(0, ah - _poolH));
+            }
+            _floatFrame.Width = _poolW; _floatFrame.Height = _poolH;
+            Canvas.SetLeft(_floatFrame, Math.Max(0, _poolX)); Canvas.SetTop(_floatFrame, Math.Max(0, _poolY));
+        }
+        else if (_poolDock is "bottom" or "top") {
+            if (ah > 120) _poolH = Math.Clamp(_poolH, 112, Math.Max(112, ah * 0.7));
+            _dockSlot.Height = _poolH;
+        }
+        else {
+            if (aw > 260) _poolW = Math.Clamp(_poolW, 240, Math.Max(240, aw * 0.65));
+            _dockSlot.Width = _poolW;
+        }
+    }
+
+    private void SavePoolState() {
+        var w = App.Services.Config.Window;
+        w.PoolDock = _poolDock; w.PoolWidth = (int)Math.Round(_poolW); w.PoolHeight = (int)Math.Round(_poolH);
+        w.PoolX = (int)Math.Round(_poolX); w.PoolY = (int)Math.Round(_poolY);
+        App.Services.SaveConfig();
     }
 
     private void RenderUnranked() {

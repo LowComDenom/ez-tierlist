@@ -17,6 +17,8 @@ public sealed class AppConfig {
         Appearance.TileSize = Appearance.TileSize?.Trim().ToLowerInvariant() is ("compact" or "large") and var ts ? ts : "medium";
         Appearance.TierLabelWidth = Math.Clamp(Appearance.TierLabelWidth, 56, 220);
         Window.Width = Math.Clamp(Window.Width, 400, 7680); Window.Height = Math.Clamp(Window.Height, 300, 4320);
+        Window.PoolDock = Window.PoolDock?.Trim().ToLowerInvariant() is ("bottom" or "top" or "left" or "right" or "float") and var pd ? pd : "bottom";
+        Window.PoolWidth = Math.Clamp(Window.PoolWidth, 240, 2400); Window.PoolHeight = Math.Clamp(Window.PoolHeight, 112, 1600);
         DefaultTiers = DefaultTiers.Where(t => t is not null && !string.IsNullOrWhiteSpace(t.Name)).Select(t => new TierDefinition { Name = t.Name.Trim(), Color = string.IsNullOrWhiteSpace(t.Color) ? "#8A8F98" : t.Color.Trim() }).ToList();
         if (DefaultTiers.Count == 0) DefaultTiers = CreateDefault().DefaultTiers;
     }
@@ -24,7 +26,11 @@ public sealed class AppConfig {
 
 public sealed class GeneralConfig { public string DataDir { get; set; } = ""; public bool ConfirmDelete { get; set; } = true; public bool OpenLastListOnStartup { get; set; } = true; public string LastOpenedListId { get; set; } = ""; }
 public sealed class AppearanceConfig { public string Theme { get; set; } = "system"; public string TileSize { get; set; } = "medium"; public bool ShowItemLabels { get; set; } = true; public int TierLabelWidth { get; set; } = 96; }
-public sealed class WindowConfig { public int Width { get; set; } = 1280; public int Height { get; set; } = 820; public bool SidebarExpanded { get; set; } = true; }
+public sealed class WindowConfig {
+    public int Width { get; set; } = 1280; public int Height { get; set; } = 820; public bool SidebarExpanded { get; set; } = true;
+    public string PoolDock { get; set; } = "bottom"; public int PoolWidth { get; set; } = 360; public int PoolHeight { get; set; } = 168;
+    public int PoolX { get; set; } = -1; public int PoolY { get; set; } = -1;
+}
 public sealed class ConfigLoadResult { public required AppConfig Config { get; init; } public string? WarningMessage { get; init; } public bool IsFallback { get; init; } }
 
 public sealed class TomlConfigService(string? configFilePath = null) {

@@ -13,6 +13,7 @@ public sealed class FaqPage : Page {
         Wheel / Shift + Wheel | Scroll the canvas vertically or horizontally.
         Drag item onto item | Swap the two items' exact positions anywhere—within or across tiers, ranks, bracket slots, charts, or the unranked tray.
         Drag bottom-right corner | Hover over any item tile and drag its corner handle to resize that thumbnail (48–320 px).
+        Drag / resize Unranked Pool | Drag the Unranked Pool header to float it anywhere or snap-dock it to any edge (double-click to reset to bottom), and drag its splitter or edges/corner to resize.
         Double-click item | Open an attached file in its default Windows app, or edit a text-only item.
         Right-click item | Edit item details, reset thumbnail size, open or reveal its file, move to unranked, or remove.
         Esc | Exit Focus Mode or finish multi-tier selection.

@@ -38,4 +38,10 @@
     <Style x:Key="EzExportSurfaceBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}" /><Setter Property="CornerRadius" Value="8" />
     </Style>
+    <Style x:Key="EzFloatingPoolBorderStyle" TargetType="Border" BasedOn="{StaticResource EzCardBorderStyle}">
+        <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" /><Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style x:Key="EzDockPreviewBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" /><Setter Property="Opacity" Value="0.22" /><Setter Property="CornerRadius" Value="8" />
+    </Style>
 </ResourceDictionary>

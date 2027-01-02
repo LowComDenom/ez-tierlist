@@ -840,4 +840,41 @@ public sealed class CoreTests : IDisposable
         await freshStore.InitializeAsync();
         Assert.NotNull(freshStore.TryGetRecord(imported!.Id));
     }
+
+    [Fact]
+    public void TomlConfig_PersistsAndNormalizesUnrankedPoolLayout()
+    {
+        var cfgPath = Path.Combine(Sub("pool-cfg"), "config.toml");
+        var svc = new TomlConfigService(cfgPath);
+
+        // Older config without pool_* keys loads cleanly with defaults
+        File.WriteAllText(cfgPath, "[window]\nwidth = 1400\nheight = 900\n");
+        var loaded = svc.Load();
+        Assert.False(loaded.IsFallback);
+        Assert.Equal("bottom", loaded.Config.Window.PoolDock);
+        Assert.Equal(360, loaded.Config.Window.PoolWidth);
+        Assert.Equal(168, loaded.Config.Window.PoolHeight);
+        Assert.Equal(-1, loaded.Config.Window.PoolX);
+        Assert.Equal(-1, loaded.Config.Window.PoolY);
+
+        // Custom dock/float coordinates round-trip and out-of-range values clamp
+        loaded.Config.Window.PoolDock = "FLOAT";
+        loaded.Config.Window.PoolWidth = 50;
+        loaded.Config.Window.PoolHeight = 9999;
+        loaded.Config.Window.PoolX = 120;
+        loaded.Config.Window.PoolY = 85;
+        svc.Save(loaded.Config);
+
+        var reloaded = svc.Load().Config.Window;
+        Assert.Equal("float", reloaded.PoolDock);
+        Assert.Equal(240, reloaded.PoolWidth);
+        Assert.Equal(1600, reloaded.PoolHeight);
+        Assert.Equal(120, reloaded.PoolX);
+        Assert.Equal(85, reloaded.PoolY);
+
+        // Unknown dock mode normalizes to bottom
+        loaded.Config.Window.PoolDock = "diagonal";
+        loaded.Config.Normalize();
+        Assert.Equal("bottom", loaded.Config.Window.PoolDock);
+    }
 }
